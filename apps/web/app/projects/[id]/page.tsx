@@ -62,6 +62,7 @@ export default function ProjectDetailPage() {
   const [appointmentError, setAppointmentError] = useState<string | null>(null);
   const [showScheduleForm, setShowScheduleForm] = useState(false);
   const [scheduleAt, setScheduleAt] = useState("");
+  const [ledgerVersion, setLedgerVersion] = useState(0);
   const [scheduleNotes, setScheduleNotes] = useState("");
   const [scheduleKind, setScheduleKind] = useState<AppointmentKind>("site_visit");
   const [scheduling, setScheduling] = useState(false);
@@ -463,13 +464,13 @@ export default function ProjectDetailPage() {
       label: "Financials",
       content: (
         <div className="space-y-8">
-          <ProjectMoneyPanel projectId={project.id} />
+          <ProjectMoneyPanel projectId={project.id} refresh={ledgerVersion} />
           <section aria-labelledby="cost-ledger">
             <h2 id="cost-ledger" className="text-base font-semibold text-foreground">Cost ledger</h2>
             <p className="mb-3 text-sm text-muted">
               Costs you enter by hand. The totals in this section count only those. The position above also counts purchase orders and supplier invoices.
             </p>
-            <ProjectFinancialsPanel projectId={project.id} />
+            <ProjectFinancialsPanel projectId={project.id} onChanged={() => setLedgerVersion((v) => v + 1)} />
           </section>
         </div>
       ),

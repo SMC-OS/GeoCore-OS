@@ -137,7 +137,7 @@ test("a_general_building_projects_financials_tab_rolls_up_costs_by_state", async
   await expect(page.getByText("Site team labour")).toBeVisible();
 
   // Forecast cost = 6000 + 5000 + 4000 = 15000
-  await expect(page.getByText("£15,000")).toBeVisible();
+  await expect(page.getByText("£15,000", { exact: true })).toBeVisible();
 
   // Verify through the real API — never trust the UI alone for the
   // commercial figure.
@@ -210,7 +210,7 @@ test("approving_a_variation_increases_the_current_contract_exactly_once", async 
 
   await page.reload();
   await page.getByRole("tab", { name: "Financials" }).click();
-  await expect(page.getByText("£20,360")).toBeVisible();
+  await expect(page.getByText("£20,360", { exact: true })).toBeVisible();
 
   await api.dispose();
 });

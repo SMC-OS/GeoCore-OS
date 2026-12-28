@@ -18,7 +18,7 @@ const localDate = () => new Date().toLocaleDateString("en-CA");
 type Open = { kind: "amount" } | { kind: "bill" } | { kind: "pay" | "refund" | "credit"; invoice: LedgerInvoice; supplier: boolean } | null;
 
 /** The job's money in one place, straight from the server's position. */
-export function ProjectMoneyPanel({ projectId }: { projectId: string }) {
+export function ProjectMoneyPanel({ projectId, refresh = 0 }: { projectId: string; refresh?: number }) {
   const { canApproveFinancials } = useAuth();
   const [pos, setPos] = useState<ProjectPosition | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +30,8 @@ export function ProjectMoneyPanel({ projectId }: { projectId: string }) {
   const load = useCallback(() => {
     api.getProjectPosition(projectId).then(setPos).catch((err) => setError(problemText(err, "Could not load this job's money.")));
   }, [projectId]);
-  useEffect(load, [load]);
+  // `refresh` changes when a cost is added or removed in the ledger below.
+  useEffect(load, [load, refresh]);
 
   if (!pos) return <p role={error ? "alert" : undefined} className={error ? "text-sm text-danger" : "text-sm text-muted"}>{error ?? "Loading…"}</p>;
   const cash = (v: Amount) => amount(v, pos.currency);

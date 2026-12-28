@@ -48,6 +48,13 @@ describe("ProjectMoneyPanel", () => {
     expect(second.idempotency_key).toBe(first.idempotency_key);
   });
 
+  it("reloads when the cost ledger changes", async () => {
+    const { rerender } = render(<ProjectMoneyPanel projectId="p" refresh={0} />);
+    await screen.findByText("Forecast profit");
+    rerender(<ProjectMoneyPanel projectId="p" refresh={1} />);
+    await waitFor(() => expect(mocks.position).toHaveBeenCalledTimes(2));
+  });
+
   it("offers issuing and payments only to someone who can approve money", async () => {
     mocks.approver = false;
     render(<ProjectMoneyPanel projectId="p" />);
