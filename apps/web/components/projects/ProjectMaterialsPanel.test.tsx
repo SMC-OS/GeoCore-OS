@@ -49,6 +49,7 @@ vi.mock("@/lib/api", async () => {
       linkPurchaseOrderItem: (...args: unknown[]) => linkPurchaseOrderItemMock(...args),
       recordPurchaseOrderReceipt: (...args: unknown[]) => recordPurchaseOrderReceiptMock(...args),
       downloadPurchaseOrderPdf: (...args: unknown[]) => downloadPurchaseOrderPdfMock(...args),
+      getSupplierQuotes: () => Promise.resolve({ currency: "GBP", open_requirements: 0, quotes: [], lowest_comparable_id: null }),
       getSuppliers: (...args: unknown[]) => getSuppliersMock(...args),
       getQuote: (...args: unknown[]) => getQuoteMock(...args),
       getProjectVariations: (...args: unknown[]) => getProjectVariationsMock(...args),

@@ -308,6 +308,14 @@ export default function QuoteDetailPage() {
                     </Link>
                   )}
 
+                {quote.status === "draft" &&
+                  quote.quote_kind === "stone" &&
+                  canAct && (
+                    <Link href={`/quotes/new/takeoff?quote=${quote.id}`}>
+                      <Button variant="outline">Take-off and costs</Button>
+                    </Link>
+                  )}
+
                 <Button
                   variant="outline"
                   disabled={downloading}

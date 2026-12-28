@@ -8,6 +8,8 @@ export const COST_CATEGORIES = [
   "subcontractor",
   "plant",
   "transport",
+  "fabrication",
+  "installation",
   "other",
 ] as const;
 export type CostCategory = (typeof COST_CATEGORIES)[number];
@@ -18,6 +20,8 @@ export const COST_CATEGORY_LABELS: Record<CostCategory, string> = {
   subcontractor: "Subcontractor",
   plant: "Plant",
   transport: "Transport",
+  fabrication: "Fabrication",
+  installation: "Installation",
   other: "Other",
 };
 
