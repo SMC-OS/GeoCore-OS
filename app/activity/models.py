@@ -69,6 +69,16 @@ class ActivityType(str, Enum):
     PURCHASE_ORDER_ITEM_LINKED = "purchase_order_item_linked"
     MATERIAL_ALLOCATED = "material_allocated"
     STONE_ESTIMATE_SAVED = "stone_estimate_saved"
+    DRAWING_REVISED = "drawing_revised"
+    DRAWING_DECISION = "drawing_decision"
+    DRAWING_REVIEWED = "drawing_reviewed"
+    SLAB_ADDED = "slab_added"
+    SLAB_RESERVED = "slab_reserved"
+    SLAB_RELEASED = "slab_released"
+    SLAB_CONSUMED = "slab_consumed"
+    SLAB_DAMAGED = "slab_damaged"
+    SUPPLIER_QUOTE_RECORDED = "supplier_quote_recorded"
+    SUPPLIER_QUOTE_SELECTED = "supplier_quote_selected"
 
 
 class ActivityEventCreate(BaseModel):

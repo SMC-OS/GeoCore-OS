@@ -32,6 +32,7 @@ from app.procurement.service import (
     PurchaseOrderReceiptStateError,
     ReceiptIdempotencyConflictError,
     AllocationLinkError,
+    AllocationQuantityError,
     RequirementLinkError,
     ProjectNotFoundError,
     PurchaseOrderEditStateError,
@@ -68,6 +69,7 @@ def _serialize_po(db: Session, purchase_order: PurchaseOrder) -> PurchaseOrderOu
                 unit_cost=item.unit_cost,
                 line_total=item.line_total,
                 quantity_received=received,
+                quantity_rejected=crud.sum_rejected_quantity_for_item(db, item.id),
             )
         )
     out = PurchaseOrderOut.model_validate(purchase_order)
@@ -433,6 +435,8 @@ def allocate_material(
         return procurement_service.allocate_material(db, project_id, current_user.tenant_id, current_user.id, data)
     except ProjectNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    except AllocationQuantityError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except AllocationLinkError:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

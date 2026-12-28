@@ -26,7 +26,14 @@ class AppointmentTransitionTarget(str, Enum):
     CANCELLED = "cancelled"
 
 
+class AppointmentKind(str, Enum):
+    SITE_VISIT = "site_visit"
+    TEMPLATING = "templating"
+    INSTALLATION = "installation"
+
+
 class AppointmentCreate(BaseModel):
+    kind: AppointmentKind = AppointmentKind.SITE_VISIT
     scheduled_at: datetime
     notes: str | None = None
 
@@ -58,5 +65,6 @@ class AppointmentOut(BaseModel):
     created_by_user_id: uuid.UUID
     scheduled_at: datetime
     status: AppointmentStatus
+    kind: AppointmentKind = AppointmentKind.SITE_VISIT
     notes: str | None = None
     created_at: datetime

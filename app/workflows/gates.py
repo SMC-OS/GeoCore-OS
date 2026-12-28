@@ -64,6 +64,14 @@ class MaterialsReadyGate(BaseModel):
     type: Literal["materials_ready"] = "materials_ready"
 
 
+class DrawingsApprovedGate(BaseModel):
+    """Blocks entry while any drawing on the project is not ready to cut from
+    (see app/fabrication/drawings.py). A project with no drawings is not
+    blocked, so jobs that never used drawings keep working."""
+
+    type: Literal["drawings_approved"] = "drawings_approved"
+
+
 GateDefinition = Annotated[
     Union[
         CustomerLinkedGate,
@@ -72,6 +80,7 @@ GateDefinition = Annotated[
         CompletedSiteVisitGate,
         ApprovedSourceQuoteGate,
         MaterialsReadyGate,
+        DrawingsApprovedGate,
     ],
     Field(discriminator="type"),
 ]
@@ -115,7 +124,7 @@ def _blocker_for(db: Session, project: Project, tenant_id: uuid.UUID, gate: Gate
 
     if isinstance(gate, CompletedSiteVisitGate):
         appointments = crud.list_appointments_by_project(db, tenant_id, project.id)
-        if not any(appointment.status == "completed" for appointment in appointments):
+        if not any(appointment.status == "completed" and appointment.kind == "site_visit" for appointment in appointments):
             return GateBlocker(
                 code="completed_site_visit",
                 message="No completed site visit is recorded for this project yet",
@@ -138,6 +147,14 @@ def _blocker_for(db: Session, project: Project, tenant_id: uuid.UUID, gate: Gate
             return GateBlocker(
                 code="materials_ready", message="Required materials have not all been received yet"
             )
+        return None
+
+    if isinstance(gate, DrawingsApprovedGate):
+        from app.fabrication.drawings import drawing_service
+
+        reasons = [r for d in drawing_service.readiness(db, project.id, tenant_id) for r in d["blockers"]]
+        if reasons:
+            return GateBlocker(code="drawings_approved", message="; ".join(reasons))
         return None
 
     raise AssertionError(f"unreachable gate type: {gate!r}")  # pragma: no cover

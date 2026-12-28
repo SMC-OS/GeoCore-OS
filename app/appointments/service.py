@@ -17,6 +17,10 @@ from app.database.models import Appointment
 _TERMINAL_STATUSES = {"completed", "cancelled"}
 
 
+def _label(appointment) -> str:
+    return (appointment.kind or "site_visit").replace("_", " ").capitalize()
+
+
 class ProjectNotFoundError(Exception):
     """Raised when the target Project doesn't resolve under the caller's
     own tenant — same tenant-scoped-lookup-hides-existence convention as
@@ -54,6 +58,7 @@ class AppointmentService:
                 created_by_user_id=created_by_user_id,
                 scheduled_at=data.scheduled_at,
                 notes=data.notes,
+                kind=data.kind.value,
                 commit=False,
             )
 
@@ -62,8 +67,8 @@ class AppointmentService:
             activity_service.log(
                 ActivityEventCreate(
                     type=ActivityType.SITE_VISIT_SCHEDULED,
-                    title="Site visit scheduled",
-                    description=f"Project {project_id} site visit {appointment.id} scheduled",
+                    title=f"{_label(appointment)} scheduled",
+                    description=f"Project {project_id} {_label(appointment).lower()} {appointment.id} scheduled",
                 ),
                 tenant_id=tenant_id,
                 db=db,
@@ -109,7 +114,7 @@ class AppointmentService:
             if target_value == "completed"
             else ActivityType.SITE_VISIT_CANCELLED
         )
-        title = "Site visit completed" if target_value == "completed" else "Site visit cancelled"
+        title = f"{_label(appointment)} {target_value}"
 
         try:
             updated = crud.update_appointment_status(
@@ -119,7 +124,7 @@ class AppointmentService:
                 ActivityEventCreate(
                     type=activity_type,
                     title=title,
-                    description=f"Site visit {appointment_id} {target_value}",
+                    description=f"{_label(appointment)} {appointment_id} {target_value}",
                 ),
                 tenant_id=tenant_id,
                 db=db,

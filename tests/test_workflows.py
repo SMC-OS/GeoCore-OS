@@ -752,6 +752,7 @@ from app.workflows.gates import (
     CompletedSiteVisitGate,
     CustomerLinkedGate,
     GateBlocker,
+    DrawingsApprovedGate,
     MaterialsReadyGate,
     SiteAddressPresentGate,
     evaluate_stage_gates,
@@ -993,11 +994,11 @@ def test_materials_ready_gate_blocks_then_clears_as_requirements_are_received(db
 
 def test_stone_v1_fabrication_stage_carries_the_real_seeded_materials_gate(db):
     """The one real, seeded gate this plan ships (migration
-    3c4d5e6f7a8b) — not a test-only stub."""
+    3c4d5e6f7a8b, extended by e9f0a1b2c3d4) — not a test-only stub."""
     template = crud.get_system_workflow_template_by_key(db, "stone_v1")
     fabrication = crud.get_workflow_stage_by_key(db, template.id, "fabrication")
     parsed = parse_gate_definitions(fabrication.gate_definitions)
-    assert [type(gate) for gate in parsed] == [MaterialsReadyGate]
+    assert [type(gate) for gate in parsed] == [MaterialsReadyGate, DrawingsApprovedGate]
 
 
 # ---------------------------------------------------------------------------

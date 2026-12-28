@@ -18,6 +18,7 @@ from app.database.models import ProjectCostEntry, PurchaseOrder, PurchaseOrderIt
 from app.procurement.models import (
     PO_ALLOWED_TRANSITIONS,
     QUANTITY_TOLERANCE,
+    REQUIREMENT_BLOCKING_STATUSES,
     MaterialAllocationCreate,
     MaterialRequirementIn,
     MaterialRequirementUpdate,
@@ -69,6 +70,10 @@ class PurchaseOrderReceiptStateError(Exception):
 
 class ReceiptIdempotencyConflictError(Exception):
     """An idempotency key was reused for a different delivery."""
+
+
+class AllocationQuantityError(Exception):
+    """The material is not here, or it is already allocated."""
 
 
 class AllocationLinkError(Exception):
@@ -565,7 +570,8 @@ class ProcurementService:
                 notes=data.notes,
                 idempotency_key=data.idempotency_key,
                 items=[
-                    {"purchase_order_item_id": line.purchase_order_item_id, "quantity_received": line.quantity_received}
+                    {"purchase_order_item_id": line.purchase_order_item_id, "quantity_received": line.quantity_received,
+                     "quantity_rejected": line.quantity_rejected, "rejection_reason": line.rejection_reason}
                     for line in data.items
                 ],
                 commit=False,
@@ -602,7 +608,8 @@ class ProcurementService:
                 ActivityEventCreate(
                     type=ActivityType.PURCHASE_ORDER_RECEIPT_RECORDED,
                     title="Delivery recorded",
-                    description=f"{purchase_order.reference} — {len(data.items)} line(s)",
+                    description=f"{purchase_order.reference} — {len(data.items)} line(s)"
+                    + (f"; REJECTED {sum(i.quantity_rejected for i in data.items):g}" if any(i.quantity_rejected for i in data.items) else ""),
                 ),
                 tenant_id=tenant_id,
                 db=db,
@@ -641,9 +648,9 @@ class ProcurementService:
         existing = crud.get_purchase_receipt_by_idempotency_key(db, tenant_id, data.idempotency_key)
         if existing is None:
             return None
-        sent = sorted((str(line.purchase_order_item_id), line.quantity_received) for line in data.items)
+        sent = sorted((str(line.purchase_order_item_id), line.quantity_received, line.quantity_rejected) for line in data.items)
         stored = sorted(
-            (str(row.purchase_order_item_id), row.quantity_received)
+            (str(row.purchase_order_item_id), row.quantity_received, row.quantity_rejected)
             for row in crud.list_purchase_receipt_items(db, existing.id)
         )
         if existing.purchase_order_id != purchase_order.id or sent != stored:
@@ -682,12 +689,22 @@ class ProcurementService:
                 raise AllocationLinkError(data.material_requirement_id)
         if data.purchase_order_item_id is not None:
             item = crud.get_purchase_order_item_by_id(db, data.purchase_order_item_id)
-            owner = crud.get_purchase_order_by_id(db, item.purchase_order_id, tenant_id) if item else None
+            # Locked: two jobs cannot both take the last of the same delivery.
+            owner = crud.lock_purchase_order(db, item.purchase_order_id, tenant_id) if item else None
             if owner is None:
                 raise AllocationLinkError(data.purchase_order_item_id)
+            free = crud.sum_received_quantity_for_item(db, item.id) - crud.sum_allocated_quantity(
+                db, tenant_id, purchase_order_item_id=item.id
+            )
+            if data.quantity > free + QUANTITY_TOLERANCE:
+                db.rollback()
+                raise AllocationQuantityError(f"Only {max(free, 0):g} of this delivery has been accepted and is still unallocated")
+        elif data.material_requirement_id is not None and requirement.status in REQUIREMENT_BLOCKING_STATUSES:
+            raise AllocationQuantityError("This material has not been received yet, so it cannot be allocated")
 
         allocation = crud.create_material_allocation(
             db,
+            commit=False,
             tenant_id=tenant_id,
             project_id=project_id,
             material_requirement_id=data.material_requirement_id,
@@ -699,8 +716,11 @@ class ProcurementService:
 
         if data.material_requirement_id is not None:
             requirement = crud.get_material_requirement_by_id(db, data.material_requirement_id, tenant_id)
-            if requirement is not None and requirement.status not in {"allocated", "consumed", "cancelled"}:
-                crud.update_material_requirement(db, requirement, {"status": "allocated"})
+            allocated = crud.sum_allocated_quantity(db, tenant_id, material_requirement_id=data.material_requirement_id)
+            enough = requirement.required_quantity is None or allocated >= requirement.required_quantity - QUANTITY_TOLERANCE
+            here = requirement.status not in REQUIREMENT_BLOCKING_STATUSES
+            if enough and here and requirement.status not in {"allocated", "consumed", "cancelled"}:
+                crud.update_material_requirement(db, requirement, {"status": "allocated"}, commit=False)
 
         activity_service.log(
             ActivityEventCreate(
@@ -709,7 +729,10 @@ class ProcurementService:
                 description=f"{project.name} — {allocation.quantity:g}",
             ),
             tenant_id=tenant_id,
+            db=db,
         )
+        db.commit()
+        db.refresh(allocation)
         automation_dispatcher.dispatch_material_allocated(db, allocation, project.name)
         return allocation
 
