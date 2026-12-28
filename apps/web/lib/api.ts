@@ -1,6 +1,6 @@
 import type { FinanceOverview, ProjectPosition } from "@/types/finance";
 import type {
-  Costing, FabricationReadiness, PricingIn, ProjectDrawing, Slab, SlabReconciliation, StoneEstimate, SupplierQuote,
+  Costing, FabricationReadiness, PricingIn, ProjectDrawing, RevisionComparison, Slab, SlabReconciliation, StoneEstimate, SupplierQuote,
   SupplierQuoteComparison, TakeoffResult, TakeoffSpec,
 } from "@/types/stone";
 import type { ActivityEvent, ActivityType } from "@/types/activity";
@@ -1118,6 +1118,8 @@ export const api = {
     post<StoneEstimate>(`/quotes/${quoteId}/estimates`, data),
 
   // --- Production drawings and readiness to cut. ---
+  compareDrawingRevisions: (drawingId: string, before: string, after: string) =>
+    request<RevisionComparison>(`/drawings/${drawingId}/compare?old=${before}&new=${after}`),
   getProjectDrawings: (projectId: string) => request<ProjectDrawing[]>(`/projects/${projectId}/drawings`),
   createDrawing: (projectId: string, data: Record<string, unknown>) => post<ProjectDrawing>(`/projects/${projectId}/drawings`, data),
   reviseDrawing: (drawingId: string, data: Record<string, unknown>) => post<ProjectDrawing>(`/drawings/${drawingId}/revisions`, data),

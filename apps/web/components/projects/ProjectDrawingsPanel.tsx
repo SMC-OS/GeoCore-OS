@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useAuth } from "@/components/auth/AuthProvider";
 import { TakeoffEditor } from "@/components/estimating/TakeoffEditor";
+import { CompareRevisions } from "@/components/projects/CompareRevisions";
 import { TakeoffSummary } from "@/components/estimating/TakeoffSummary";
 import { ActionForm } from "@/components/ui/ActionForm";
 import { Badge } from "@/components/ui/Badge";
@@ -146,6 +147,7 @@ export function ProjectDrawingsPanel({ projectId, currency = "GBP" }: { projectI
           <CardContent>
             {editing === d && <DrawingForm drawing={d} onCancel={() => setEditing(null)} onSave={(data) => save(() => api.reviseDrawing(d.id, data))} />}
             <ul>{[...d.revisions].sort((a, b) => b.number - a.number).map((r) => revisionRow(d, r))}</ul>
+            <CompareRevisions drawing={d} />
           </CardContent>
         </Card>
       ))}

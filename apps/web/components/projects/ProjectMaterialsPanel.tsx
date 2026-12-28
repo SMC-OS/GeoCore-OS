@@ -119,11 +119,18 @@ export function ProjectMaterialsPanel({
     // Task 35 — a handed-off quote's stone lines, suggested (never
     // required) as material requirements.
     if (quoteId) {
-      api
-        .getQuote(quoteId)
-        .then((quote) => {
+      // A measured quote lists pieces, not slabs. Its stone is bought through
+      // "Add slabs from take-off"; suggesting each piece too would order it twice.
+      Promise.all([
+        api.getQuote(quoteId),
+        Promise.resolve()
+          .then(() => api.getQuoteEstimates(quoteId))
+          .then((estimates) => estimates.length > 0)
+          .catch(() => false),
+      ])
+        .then(([quote, measured]) => {
           const fromQuote: SuggestedRequirement[] = quote.items
-            .filter((item) => item.line_kind === "stone" || item.description)
+            .filter((item) => (item.line_kind === "stone" ? !measured : item.description))
             .map((item) => ({
               key: `quote-item-${item.id}`,
               source: "quote" as const,

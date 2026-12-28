@@ -125,6 +125,14 @@ export interface DrawingRevision {
   decisions: DrawingDecision[];
 }
 
+export interface RevisionComparison {
+  changes: Array<{ quantity: string; before: string | number | null; after: string | number | null }>;
+  pieces_added: string[];
+  pieces_removed: string[];
+  pieces_changed: string[];
+  quantities_changed: boolean;
+}
+
 export interface ProjectDrawing {
   id: string;
   title: string;
