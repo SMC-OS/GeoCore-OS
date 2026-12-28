@@ -21,6 +21,7 @@ from app.customers.router import router as customers_router
 from app.dashboard.router import router as dashboard_router
 from app.demo_requests.router import router as demo_requests_router
 from app.documents.router import router as documents_router
+from app.estimating.router import router as estimating_router
 from app.financials.router import router as financials_router
 from app.procurement.router import router as procurement_router
 from app.privacy.router import router as privacy_router
@@ -50,6 +51,7 @@ api_router.include_router(customers_router)
 api_router.include_router(dashboard_router)
 api_router.include_router(demo_requests_router)
 api_router.include_router(documents_router)
+api_router.include_router(estimating_router)
 api_router.include_router(financials_router)
 api_router.include_router(invitations_router)
 api_router.include_router(messages_router)

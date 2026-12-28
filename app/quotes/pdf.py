@@ -57,7 +57,7 @@ def _describe_stone_item(item) -> str:
     for general quotes; a stone line still always has them, but the
     function must not raise if it ever meets a half-populated row.
     """
-    parts = [item.item_type.replace("_", " ").title()]
+    parts = [(getattr(item, "catalogue_snapshot", None) or {}).get("label") or item.item_type.replace("_", " ").title()]
     if item.material:
         material = item.material
         if item.thickness:
@@ -105,9 +105,12 @@ def build_line_items(quote) -> list[dict]:
     of fitting labour renders both correctly with no further change here.
     """
     symbol = _CURRENCY_SYMBOLS.get(getattr(quote, "currency", None) or "GBP", "")
-    if any((getattr(item, "catalogue_snapshot", None) or {}).get("source") == "manual_job_price" for item in quote.items):
-        return [{"description": "Stone & worktop works\n" + "\n".join(_describe_stone_item(item) for item in quote.items),
-                 "amount": quote.subtotal}]
+    job = [i for i in quote.items if (getattr(i, "catalogue_snapshot", None) or {}).get("source") == "manual_job_price"]
+    if job:
+        extras = [i for i in quote.items if i not in job]
+        job_price = quote.subtotal if not extras or quote.subtotal is None else sum(i.line_total or 0 for i in job)
+        return [{"description": "Stone & worktop works\n" + "\n".join(_describe_stone_item(item) for item in job),
+                 "amount": job_price}] + [{"description": i.description, "amount": i.line_total} for i in extras]
     return [
         {
             "description": (
@@ -135,6 +138,7 @@ def build_document_fields(quote) -> dict:
         "scope_of_works": getattr(quote, "scope_of_works", None),
         "exclusions": getattr(quote, "exclusions", None),
         "terms": getattr(quote, "terms", None),
+        "payment_schedule": getattr(quote, "payment_schedule", None),
     }
 
 
@@ -272,6 +276,22 @@ class PDFGenerator:
             )
         )
         story.append(table)
+
+        schedule = invoice.get("payment_schedule")
+        if schedule:
+            story.append(Spacer(1, 14))
+            story.append(Paragraph("Payment stages", styles["Heading3"]))
+            stage_rows = [["Stage", "Due", "Amount inc. VAT"]] + [
+                [Paragraph(_escape(s["label"]), styles["BodyText"]), Paragraph(_escape(s.get("due") or ""), styles["BodyText"]), money(float(s["total"]))]
+                for s in schedule
+            ]
+            stage_table = Table(stage_rows, colWidths=[65 * mm, 60 * mm, 35 * mm], repeatRows=1)
+            stage_table.setStyle(TableStyle([
+                ("FONTNAME", (0, 0), (-1, -1), "GeoCoreBody"), ("FONTNAME", (0, 0), (-1, 0), "GeoCoreBold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 9), ("ALIGN", (2, 0), (2, -1), "RIGHT"), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#d1d5db")),
+            ]))
+            story.append(stage_table)
 
         payment = invoice.get("payment")
         if payment:

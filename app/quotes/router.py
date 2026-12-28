@@ -103,6 +103,7 @@ def _serialize(quote) -> dict:
         "vat_rate": quote.vat_rate,
         "subtotal": quote.subtotal,
         "discount_amount": quote.discount_amount,
+        "payment_schedule": quote.payment_schedule,
         "sent_at": quote.sent_at,
         # Sprint 033 — these remain a best-effort single-item summary;
         # `items` is the source of truth (see app/database/models.py's

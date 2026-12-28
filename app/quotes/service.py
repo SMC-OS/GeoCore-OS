@@ -136,6 +136,9 @@ class QuoteService:
         for item in source.items:
             copied = {c.name: getattr(item, c.name) for c in QuoteItem.__table__.columns if c.name not in {"id", "quote_id"}}
             db.add(QuoteItem(**copied, quote_id=revision.id))
+        from app.estimating.service import copy_latest_estimate
+
+        copy_latest_estimate(db, source.id, revision.id, actor_user_id)
         activity_service.log(
             ActivityEventCreate(
                 type=ActivityType.QUOTE_CREATED,
@@ -174,6 +177,11 @@ class QuoteService:
         quote = crud.get_quote_by_id(db, quote_id, tenant_id)
         if quote is None:
             raise QuoteNotFoundError(quote_id)
+        if quote.total is None:
+            raise QuotePricingPendingError("Add material prices before sending or approving this quote.")
+        # Locked so a draft cannot be re-priced between reading its total and
+        # recording that total as the approved amount.
+        db.refresh(quote, with_for_update=True)
         if quote.total is None:
             raise QuotePricingPendingError("Add material prices before sending or approving this quote.")
 
@@ -307,6 +315,13 @@ class QuoteService:
             if pending.quote_kind != "stone" or pending.status != "draft" or pending.total is not None:
                 raise QuoteEditStateError("Only an unpriced stone draft can be completed here.")
         result = self.calculator.calculate(db, quote, tenant_id=tenant_id)
+        return self.save_stone(db, quote, result, tenant_id, replace=pending)
+
+    def save_stone(self, db: Session, quote, result: dict, tenant_id: uuid.UUID | None, *, replace=None, before_commit=None) -> dict:
+        """Persist an already-priced stone quote. `quote` supplies customer,
+        customer_id, site_address_line1 and postcode. `before_commit(db, row)`
+        lets a caller add rows to the same transaction."""
+        pending = replace
         first_item = result["items"][0]
 
         row = crud.create_quote(
@@ -357,6 +372,7 @@ class QuoteService:
             site_address_line1=quote.site_address_line1,
             site_postcode=quote.postcode,
         )
+        row.payment_schedule = result.get("payment_schedule")
 
         crud.create_quote_items(
             db,
@@ -379,6 +395,10 @@ class QuoteService:
                     "catalogue_surface_id": item.get("catalogue_surface_id"),
                     "catalogue_variant_id": item.get("catalogue_variant_id"),
                     "catalogue_snapshot": item.get("catalogue_snapshot"),
+                    "line_kind": item.get("line_kind", "stone"),
+                    "description": item.get("description"),
+                    "unit": item.get("unit"),
+                    "unit_price": item.get("unit_price"),
                 }
                 for index, item in enumerate(result["items"])
             ],
@@ -396,6 +416,8 @@ class QuoteService:
             tenant_id=tenant_id,
             db=db,
         )
+        if before_commit is not None:
+            before_commit(db, row)
         db.commit()
         db.expire(row, ["items"])
         db.refresh(row)
