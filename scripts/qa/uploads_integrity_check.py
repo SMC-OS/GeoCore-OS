@@ -35,12 +35,13 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     from app.core.config import settings
     from app.database.database import SessionLocal
-    from app.database.models import Document
+    from app.database.models import Document, DrawingRevision
 
     directory = Path(settings.upload_dir)
     files = {p.name: (p.stat().st_size, p.stat().st_mtime) for p in directory.iterdir() if p.is_file()} if directory.is_dir() else {}
     with SessionLocal() as db:
         rows = {r.storage_filename: r.size_bytes for r in db.query(Document).all()}
+        rows |= {r.storage_filename: r.size_bytes for r in db.query(DrawingRevision).filter(DrawingRevision.storage_filename.is_not(None))}
     result = compare(rows, files, now=time.time(), min_age_s=args.min_age_minutes * 60)
     summary = {k: len(v) for k, v in result.items()} | {"documents": len(rows), "files": len(files)}
     print(json.dumps({"summary": summary, **{k: v[:50] for k, v in result.items()}}, indent=1))
