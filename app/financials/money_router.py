@@ -94,7 +94,7 @@ def customer_invoice_pdf(invoice_id: uuid.UUID, current_user: User = Depends(_te
     credit = row.kind == "credit_note"
     original = db.get(CustomerInvoice, row.credits_invoice_id) if credit else None
     pdf = PDFGenerator().create({
-        "id": row.id, "invoice_number": row.number, "title": f"Credit note for {original.number}" if credit else project.name,
+        "id": row.id, "invoice_number": row.number, "document_type": "Credit note" if credit else "Invoice", "title": f"Credit note for {original.number}" if credit else project.name,
         "customer": customer.name if customer else "No customer linked", "company": invoice_supplier.identity_from_snapshot(row.snapshot) if row.snapshot else None,
         "payment": None if credit else (row.snapshot or {}).get("payment"), "due_date": row.due_date, "created_at": row.issued_at,
         "site_address": ", ".join(x for x in (project.site_address_line1, project.site_address_line2, project.site_city, project.site_postcode) if x),

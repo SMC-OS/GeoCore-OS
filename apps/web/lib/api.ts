@@ -918,9 +918,15 @@ export const api = {
 
     if (!res.ok) {
       if (res.status === 401) clearToken();
+      const body = await Promise.resolve()
+        .then(() => res.json())
+        .catch(() => null);
+      const detail = typeof body?.detail === "string" ? body.detail : null;
       throw new ApiError(
-        `Request to /quotes/${id}/invoice failed with ${res.status}`,
-        res.status
+        detail ?? `Request to /quotes/${id}/invoice failed with ${res.status}`,
+        res.status,
+        detail,
+        body
       );
     }
 
