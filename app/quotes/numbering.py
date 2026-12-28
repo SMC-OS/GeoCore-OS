@@ -3,35 +3,60 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from app.database.models import Quote, Tenant
+from app.database.models import CustomerInvoice, Project, Quote, Tenant
 from app.tenants import invoice_supplier
+
+
+class InvoicedInStages(Exception):
+    """This job is already being invoiced in stages, so the whole-quote invoice would bill it twice."""
+
+
+def lock_tenant(db, tenant_id):
+    """Every write that numbers or settles money takes this lock first, so invoices, credits and payments in one
+    workspace happen one at a time."""
+    return db.scalar(select(Tenant).where(Tenant.id == tenant_id).with_for_update().execution_options(populate_existing=True))
+
+
+def next_number(db, tenant) -> str:
+    """The next unused reference in the workspace's one invoice sequence. The caller holds the tenant lock."""
+    prefix, number = tenant.invoice_prefix.strip(), tenant.invoice_next_number
+    while True:
+        reference = f"{prefix}-{number:06d}"
+        used = db.scalar(select(Quote.id).where(Quote.tenant_id == tenant.id, Quote.invoice_number == reference)) or db.scalar(
+            select(CustomerInvoice.id).where(CustomerInvoice.tenant_id == tenant.id, CustomerInvoice.number == reference))
+        if used is None:
+            break
+        number += 1
+    tenant.invoice_next_number = number + 1
+    return reference
 
 
 def issue_invoice(db, quote):
     """Return (reference, snapshot). The first call issues the invoice: validates the workspace's supplier settings,
     allocates the next number and freezes the snapshot. Later calls return the stored values unchanged."""
     # Serialises both concurrent first downloads and sequence-setting changes.
-    tenant = db.scalar(select(Tenant).where(Tenant.id == quote.tenant_id).with_for_update().execution_options(populate_existing=True))
+    tenant = lock_tenant(db, quote.tenant_id)
     if tenant is None:
         raise ValueError("Invoice requires a workspace")
     db.refresh(quote)
     if quote.invoice_number:
         return quote.invoice_number, quote.invoice_snapshot
+    staged = db.scalar(select(CustomerInvoice.id).join(Project, Project.id == CustomerInvoice.project_id).where(
+        Project.quote_id == quote.id, Project.tenant_id == quote.tenant_id, CustomerInvoice.variation_id.is_(None),
+        CustomerInvoice.kind == "invoice", CustomerInvoice.status.in_(("draft", "issued"))).limit(1))
+    if staged is not None:
+        db.rollback()
+        raise InvoicedInStages("This job is invoiced in stages. Use the project's Finance tab for its invoices.")
     problems = invoice_supplier.validate(tenant, quote.vat)
     if problems:
         db.rollback()
         raise invoice_supplier.InvoiceSupplierIncomplete(problems)
-    number = tenant.invoice_next_number
-    prefix = tenant.invoice_prefix.strip()
-    while db.scalar(select(Quote.id).where(Quote.tenant_id == tenant.id, Quote.invoice_number == f"{prefix}-{number:06d}")) is not None:
-        number += 1
     issued_at = datetime.now(timezone.utc)
     snapshot = invoice_supplier.build_snapshot(tenant, issued_at)
-    quote.invoice_number = f"{prefix}-{number:06d}"
+    quote.invoice_number = next_number(db, tenant)
     quote.invoice_issued_at = issued_at
     quote.invoice_due_date = invoice_supplier.due_date_from_snapshot(snapshot)
     quote.invoice_snapshot = snapshot
-    tenant.invoice_next_number = number + 1
     db.flush()
     return quote.invoice_number, quote.invoice_snapshot
 

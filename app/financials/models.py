@@ -12,7 +12,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-COST_CATEGORIES = {"material", "labour", "subcontractor", "plant", "transport", "other"}
+COST_CATEGORIES = {"material", "labour", "subcontractor", "plant", "transport", "fabrication", "installation", "other"}
 COST_STATES = {"budgeted", "committed", "actual"}
 
 COST_DATA_STATUSES = {"none", "partial", "complete"}

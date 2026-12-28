@@ -29,7 +29,7 @@ from app.projects.models import ProjectOut
 from app.quotes.ai_draft import AIDraftError, AIDraftUnavailable, ai_draft_service
 from app.quotes.ai_models import AIDraftRequest, AIQuoteDraft
 from app.quotes.pdf import PDFGenerator, build_line_items, build_document_fields
-from app.quotes.numbering import issue_invoice
+from app.quotes.numbering import InvoicedInStages, issue_invoice
 from app.tenants import invoice_supplier
 from app.tenants.invoice_supplier import InvoiceSupplierIncomplete
 from app.tenants import identity as tenant_identity
@@ -427,6 +427,8 @@ def download_invoice(
 
     try:
         reference, snapshot = issue_invoice(db, quote)
+    except InvoicedInStages as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except InvoiceSupplierIncomplete as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

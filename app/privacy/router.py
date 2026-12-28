@@ -17,13 +17,15 @@ from app.auth.dependencies import require_role
 from app.auth.models import UserRole
 from app.compliance.internal_auth import require_internal_compliance_auth
 from app.database.database import get_db
-from app.database.models import ActivityLog, Customer, Document, DrawingDecision, DrawingRevision, MarketingPreference, MarketingUnsubscribeToken, PortalLink, Project, ProjectDrawing, Quote, SlabReservation, StoneEstimate, StoneSlab, SupplierQuote, SupplierQuoteItem, Tenant, User, WorkspaceDeletion, WorkspaceExport
+from app.database.models import ActivityLog, Customer, CustomerInvoice, Document, DrawingDecision, DrawingRevision, MarketingPreference, MarketingUnsubscribeToken, PortalLink, Payment, Project, ProjectDrawing, Quote, SlabReservation, StoneEstimate, StoneSlab, SupplierInvoice, SupplierQuote, SupplierQuoteItem, Tenant, User, WorkspaceDeletion, WorkspaceExport
 from app.core.config import settings
 
 router = APIRouter(prefix="/privacy", tags=["privacy"])
 _RECOVERY_DAYS = 30
 # Exported with the workspace and deleted on purge, children before parents.
 _OPERATIONS = (StoneEstimate, SupplierQuoteItem, SupplierQuote, SlabReservation, StoneSlab, DrawingDecision, DrawingRevision, ProjectDrawing)
+# Exported, but kept on purge like other accounting records, without free text.
+_MONEY = (CustomerInvoice, SupplierInvoice, Payment)
 
 
 class DeletionRequest(BaseModel):
@@ -66,7 +68,7 @@ def _status(row: WorkspaceDeletion | None) -> DeletionStatus:
 def _export_bytes(db: Session, tenant_id: uuid.UUID) -> bytes:
     def rows(model):
         return [{column.name: (str(getattr(row, column.name)) if getattr(row, column.name) is not None else None) for column in model.__table__.columns if column.name not in {"password_hash", "storage_filename"}} for row in db.scalars(select(model).where(model.tenant_id == tenant_id))]
-    data = {"customers": rows(Customer), "projects": rows(Project), "quotes": rows(Quote), "documents": rows(Document), **{model.__tablename__: rows(model) for model in _OPERATIONS}}
+    data = {"customers": rows(Customer), "projects": rows(Project), "quotes": rows(Quote), "documents": rows(Document), **{model.__tablename__: rows(model) for model in _OPERATIONS + _MONEY}}
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("workspace-data.json", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
@@ -189,6 +191,9 @@ def purge_workspace(tenant_id: uuid.UUID, db: Session = Depends(get_db)):
             raise HTTPException(status_code=409, detail="Workspace files could not be purged") from exc
     for model in _OPERATIONS:
         db.execute(delete(model).where(model.tenant_id == tenant_id))
+    db.execute(update(SupplierInvoice).where(SupplierInvoice.tenant_id == tenant_id).values(notes=None))
+    db.execute(update(CustomerInvoice).where(CustomerInvoice.tenant_id == tenant_id).values(description="Deleted invoice", snapshot=None))
+    db.execute(update(Payment).where(Payment.tenant_id == tenant_id).values(reference=None))
     db.execute(update(Customer).where(Customer.tenant_id == tenant_id).values(name="Deleted customer", email=None, phone=None, company_name=None, address_line1=None, address_line2=None, city=None, postcode=None, notes=None))
     # Quotes and projects may need to remain as neutral operational/accounting
     # references while legal retention is decided. Clear their site location
