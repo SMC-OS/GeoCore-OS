@@ -46,7 +46,7 @@ Each head ran twice, for the push and for the pull request.
 On `ca411d5`: 2,051 backend tests passed with 28 skipped, 458 web tests passed, and 76 of 77 end-to-end tests passed.
 
 - **dependency-audit** fails on every branch because of new advisories in packages the base already used. See below.
-- **e2e on #84** passed in one run and failed in the other. The new position panel shows the same contract total as the older ledger, so one test found two matches when the panel loaded first. The commit that adds this report makes that test look for the exact ledger figure, and also makes the position refresh when the ledger changes. Its own result is on the pull request, not in this table.
+- **e2e on #84** passed once and failed once on `ca411d5`: the new position panel shows the same contract total as the older ledger, so a test found two matches when the panel loaded first. On `3b48887` (runs 52379183299 and 52379190690) two tests failed in both runs, because the name given to the new cost table matched the test's "Category" field. The code was corrected both times: the position now refreshes with the ledger, and the table has a distinct name. The result of the last commit is on the pull request, not in this table.
 
 ## Requirements
 
