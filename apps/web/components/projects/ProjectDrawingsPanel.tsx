@@ -155,7 +155,7 @@ export function ProjectDrawingsPanel({ projectId, currency = "GBP" }: { projectI
       {slabs && slabs.materials.length > 0 && (
         <Card>
           <CardHeader><CardTitle>Slabs: estimated and used</CardTitle></CardHeader>
-          <CardContent className="overflow-x-auto">
+          <CardContent className="overflow-x-auto" tabIndex={0} role="region" aria-label="Slabs estimated and used">
             <table className="w-full min-w-[34rem] text-right text-sm tabular-nums">
               <thead className="text-xs text-muted"><tr><th scope="col" className="py-2 text-left font-medium">Material</th>{["Estimated", "Reserved", "Cut", "Kept as remnant", "Waste"].map((h) => <th key={h} scope="col" className="py-2 pl-3 font-medium">{h}</th>)}</tr></thead>
               <tbody>{slabs.materials.map((m) => <tr key={m.material} className="border-t border-border"><th scope="row" className="py-2 text-left font-normal">{m.material}</th><td>{m.estimated_slabs ?? "Unknown"}</td><td>{m.reserved_slabs}</td><td>{m.consumed_slabs}</td><td>{m.remnant_area_m2} m²</td><td>{m.waste_area_m2} m²{m.actual_waste_percent ? ` (${m.actual_waste_percent}%)` : ""}</td></tr>)}</tbody>

@@ -42,10 +42,11 @@ export function UserProfileMenu() {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
         className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 hover:bg-surface-hover"
       >
         <Avatar name={displayName} />
-        <span className="hidden text-left sm:block">
+        <span className="sr-only text-left sm:not-sr-only">
           <span className="block text-sm font-medium leading-tight text-foreground">
             {displayName}
           </span>

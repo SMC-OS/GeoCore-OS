@@ -14,7 +14,7 @@ const toneClasses: Record<Tone, string> = {
   // Sprint 036: the champagne tone exists for emphasis a colour-coded
   // status badge shouldn't claim — "Approved" is success, "Premium" is
   // champagne. Used sparingly on purpose.
-  champagne: "bg-champagne-subtle text-champagne",
+  champagne: "bg-champagne-subtle text-champagne-strong",
 };
 
 export function Badge({

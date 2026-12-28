@@ -66,7 +66,8 @@ export function ProjectMoneyPanel({ projectId }: { projectId: string }) {
     ["Owed to suppliers", cash(pos.costs.owed_to_suppliers), `${cash(pos.costs.paid)} paid`],
   ];
   const unbilled = pos.variations.filter((v) => !v.invoiced);
-  const nextStages = pos.stages.filter((s) => !s.invoiced);
+  const canInvoiceMore = Number(pos.sales.still_to_invoice) > 0;
+  const nextStages = canInvoiceMore ? pos.stages.filter((s) => !s.invoiced) : [];
 
   const invoiceRow = (i: LedgerInvoice, supplier: boolean) => (
     <li key={i.id ?? i.number} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -111,7 +112,7 @@ export function ProjectMoneyPanel({ projectId }: { projectId: string }) {
           </dl>
           {pos.missing.length > 0 && <div className="mt-4 text-sm text-warning"><p className="font-medium">These figures are incomplete</p><ul className="list-disc pl-5">{pos.missing.map((m) => <li key={m}>{m}</li>)}</ul></div>}
           {pos.costs.categories.length > 0 && (
-            <div className="mt-4 overflow-x-auto">
+            <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Cost by category">
               <table className="w-full min-w-[30rem] text-right text-sm tabular-nums">
                 <caption className="sr-only">Estimated and actual cost by category</caption>
                 <thead className="text-xs text-muted"><tr><th scope="col" className="py-2 text-left font-medium">Cost</th>{["Estimated", "On order", "Spent", "Forecast"].map((h) => <th key={h} scope="col" className="py-2 pl-3 font-medium">{h}</th>)}</tr></thead>
@@ -153,8 +154,8 @@ export function ProjectMoneyPanel({ projectId }: { projectId: string }) {
           <div className="flex flex-wrap gap-2">
             {nextStages.slice(0, 1).map((s) => <Button key={s.index} variant="outline" size="sm" disabled={busy} onClick={() => act(() => api.draftInvoice(projectId, { stage_index: s.index }))}>Prepare {s.label.toLowerCase()} invoice, {cash(s.total)}</Button>)}
             {unbilled.map((v) => <Button key={v.id} variant="outline" size="sm" disabled={busy} onClick={() => act(() => api.draftInvoice(projectId, { variation_id: v.id }))}>Prepare {v.reference} invoice, {cash(v.total)}</Button>)}
-            {Number(pos.sales.still_to_invoice) > 0 && <Button variant="outline" size="sm" disabled={busy} onClick={() => act(() => api.draftInvoice(projectId, { remaining: true }))}>Prepare remaining balance</Button>}
-            {pos.contract.revised && <Button variant="ghost" size="sm" onClick={() => setOpen({ kind: "amount" })}>Another amount</Button>}
+            {canInvoiceMore && <Button variant="outline" size="sm" disabled={busy} onClick={() => act(() => api.draftInvoice(projectId, { remaining: true }))}>Prepare remaining balance</Button>}
+            {canInvoiceMore && <Button variant="ghost" size="sm" onClick={() => setOpen({ kind: "amount" })}>Another amount</Button>}
           </div>
         </CardContent>
       </Card>

@@ -65,9 +65,10 @@
   /* Warm champagne — emphasis only. */
   --champagne: #a8834e;
   --champagne-subtle: #f6efe3;
+  --champagne-strong: #7d5f33;
 
-  --success: #2f7d4f;
-  --warning: #a76a12;
+  --success: #286c44;
+  --warning: #8f590c;
   --danger: #b3261e;
   --info: #2f6b5c;
 
@@ -106,6 +107,7 @@
 
   --champagne: #d8b978;
   --champagne-subtle: #2a2318;
+  --champagne-strong: #d8b978;
 
   --success: #4ea86f;
   --warning: #d79a3a;
@@ -135,6 +137,7 @@
   --color-sage-subtle: var(--sage-subtle);
   --color-champagne: var(--champagne);
   --color-champagne-subtle: var(--champagne-subtle);
+  --color-champagne-strong: var(--champagne-strong);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);

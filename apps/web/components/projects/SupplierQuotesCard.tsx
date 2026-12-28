@@ -51,7 +51,7 @@ export function SupplierQuotesCard({ projectId, requirements, onChanged }: { pro
                 <p className="text-xs text-muted">{amount(q.net, q.currency)} before VAT{Number(q.delivery_charge) > 0 ? `, with ${amount(q.delivery_charge, q.currency)} delivery` : ""}{q.lead_time_days !== null ? `, ${q.lead_time_days} days` : ""}{q.valid_until ? `, valid to ${formatDate(q.valid_until)}` : ""}</p>
                 {q.status !== "selected" && q.issues.map((i) => <p key={i} className="text-xs text-warning">{i}</p>)}
               </div>
-              {!q.purchase_order_id && q.status !== "declined" && <Button variant="outline" size="sm" disabled={busy} onClick={() => act(async () => { await api.purchaseOrderFromSupplierQuote(q.id); return `Draft order prepared for ${q.supplier_name}. Approve it below before sending it.`; })}>Prepare draft order</Button>}
+              {!q.purchase_order_id && q.status !== "declined" && open.length > 0 && <Button variant="outline" size="sm" disabled={busy} onClick={() => act(async () => { await api.purchaseOrderFromSupplierQuote(q.id); return `Draft order prepared for ${q.supplier_name}. Approve it below before sending it.`; })}>Prepare draft order</Button>}
             </li>
           ))}
         </ul>
@@ -67,7 +67,7 @@ export function SupplierQuotesCard({ projectId, requirements, onChanged }: { pro
               setAdding(false); setError(null); await load();
             }} />
         ) : <Button variant="outline" size="sm" disabled={!open.length} onClick={() => setAdding(true)}>Add supplier quote</Button>}
-        {!open.length && <p className="text-xs text-muted">Add the materials this job needs first.</p>}
+        {!open.length && <p className="text-xs text-muted">{requirements.length ? "Every material on the list is already ordered or allocated." : "Add the materials this job needs first."}</p>}
       </CardContent>
     </Card>
   );
