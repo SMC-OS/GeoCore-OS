@@ -152,6 +152,10 @@ def test_whole_quote_invoice_and_stage_invoices_cannot_both_bill(ws, quote, job)
 def test_stage_invoice_blocks_the_whole_quote_invoice(ws, quote, job):
     invoice(ws, job, stage_index=0)
     ws.call("GET", f"/quotes/{quote}/invoice", expect=409)
+    # The public portal offers the same document and must refuse it the same way.
+    token = ws.post("/portal-links", {"customer_id": str(ws.customer.id)})["token"]
+    ws.call("GET", f"/portal-links/token/{token}/invoice/{quote}", expect=409, headers={"X-None": "1"})
+    assert len(pos(ws, job)["invoices"]) == 1
 
 
 def test_invoice_needs_supplier_details(ws, job, db):
