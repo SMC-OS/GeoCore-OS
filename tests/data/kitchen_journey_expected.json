@@ -1,0 +1,30 @@
+{
+  "about": "SYNTHETIC. Expected results for the pilot kitchen, worked out by hand and committed before the journey was first run. Lengths are mm. See docs/pilot/KITCHEN_WORKED_EXAMPLE.md for the working.",
+  "takeoff": {
+    "material_area_m2": "8.8800",
+    "finished_area_m2": "8.3680",
+    "waste_allowance_m2": "1.3320",
+    "gross_area_m2": "10.2120",
+    "estimated_slabs": 3,
+    "polished_edge_lm": "12.600",
+    "mitre_lm": "4.000",
+    "joint_lm": "0.600",
+    "sink_polish_lm": "1.960",
+    "cutouts": {"hob": 1, "sink_undermount": 1}
+  },
+  "quote": {
+    "net": "4246.50", "vat": "849.30", "total": "5095.80",
+    "estimated_cost": "2434.10", "estimated_profit": "1812.40", "estimated_margin": "42.68",
+    "stages": ["2038.32", "2038.32", "1019.16"]
+  },
+  "purchase": {"order_net": "1305.00", "order_total": "1566.00", "cheapest": "Alpha (synthetic)"},
+  "slabs": {"consumed": 3, "used_m2": "8.8800", "remnant_m2": "1.2000", "waste_m2": "5.2800", "waste_percent": "34.38"},
+  "final": {
+    "revised_net": "4426.50", "revised_total": "5311.80",
+    "invoiced_net": "4426.50", "received": "5311.80", "outstanding": "0.00", "still_to_invoice": "0.00",
+    "committed": "0.00", "incurred": "2499.10", "forecast_cost": "2499.10",
+    "profit": "1927.40", "margin": "43.54",
+    "paid_to_suppliers": "1566.00", "cash_net": "3745.80",
+    "invoice_numbers": ["SYN-000001", "SYN-000002", "SYN-000003", "SYN-000004"]
+  }
+}
