@@ -2,6 +2,9 @@
 
 28 December 2026. **Production release stays on HOLD.** Nothing was merged or deployed.
 
+The independent re-check, merge order and rollback steps are in [RELEASE_VERIFICATION.md](RELEASE_VERIFICATION.md).
+Where the two differ, that document is newer.
+
 Statuses: PASS means the whole requirement was checked with evidence. FAIL, BLOCKED and NOT EXECUTED mean what they say.
 A requirement checked only in part is not marked PASS.
 
@@ -27,7 +30,7 @@ Review in this order. Each is a draft and is based on the one before it.
 | [#81](https://github.com/SMC-OS/GeoCore-OS/pull/81) | Drawings, slabs, supplier quotes, rejected goods | `c812674` |
 | [#82](https://github.com/SMC-OS/GeoCore-OS/pull/82) | Job position, invoices, payments, alerts, overview | `e590d3b` |
 | [#83](https://github.com/SMC-OS/GeoCore-OS/pull/83) | Worked kitchen journey, demo data, recovery drill | `3cdb01b` |
-| [#84](https://github.com/SMC-OS/GeoCore-OS/pull/84) | All screens, guides, this report | `ca411d5`, then the commit with this report |
+| [#84](https://github.com/SMC-OS/GeoCore-OS/pull/84) | All screens, guides, this report | `2c066db` |
 | [#85](https://github.com/SMC-OS/GeoCore-OS/pull/85) | pypdf security update, independent of the others | `ea8342c` |
 
 ## CI on those heads
@@ -46,7 +49,7 @@ Each head ran twice, for the push and for the pull request.
 On `ca411d5`: 2,051 backend tests passed with 28 skipped, 458 web tests passed, and 76 of 77 end-to-end tests passed.
 
 - **dependency-audit** fails on every branch because of new advisories in packages the base already used. See below.
-- **e2e on #84** passed once and failed once on `ca411d5`: the new position panel shows the same contract total as the older ledger, so a test found two matches when the panel loaded first. On `3b48887` (runs 52379183299 and 52379190690) two tests failed in both runs, because the name given to the new cost table matched the test's "Category" field. The code was corrected both times: the position now refreshes with the ledger, and the table has a distinct name. The result of the last commit is on the pull request, not in this table.
+- **e2e on #84** passed once and failed once on `ca411d5`: the new position panel shows the same contract total as the older ledger, so a test found two matches when the panel loaded first. On `3b48887` (runs 52379183299 and 52379190690) two tests failed in both runs, because the name given to the new cost table matched the test's "Category" field. The code was corrected both times: the position now refreshes with the ledger, and the table has a distinct name. On the last commit, `2c066db` (runs 52381178617 and 52381175527), everything passed except dependency-audit.
 
 ## Requirements
 
@@ -101,7 +104,8 @@ also read by eye.
 
 ## Database changes
 
-Three migrations, checked upgrade, downgrade and upgrade again, with no difference from the models:
+Three migrations, checked upgrade, downgrade and upgrade again. `alembic check` reports 18 differences from the models,
+all present before this work:
 `d8e9f0a1b2c3` (estimates), `e9f0a1b2c3d4` (drawings, slabs, supplier quotes), `f0a1b2c3d4e5` (invoices, payments).
 
 **To roll back, downgrade the database before the code.** Older builds do not recognise the new drawings gate.
