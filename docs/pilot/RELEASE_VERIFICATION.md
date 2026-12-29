@@ -13,7 +13,7 @@ PASS means it was executed and passed. BLOCKED means it could not be run here. N
 | 1 | Stripe test-mode lifecycle | BLOCKED: no test keys available | Owner |
 | 2 | Real inbox delivery | BLOCKED: no inbox or sender | Owner |
 | 3 | Staging backup, restore and rollback | BLOCKED: needs authorisation | Owner |
-| 4 | `dependency-audit` | FAIL on all six PRs | Pillow release, or an owner exception |
+| 4 | `dependency-audit` | FAIL on all six PRs | A fixed Pillow release, plus merging #85 |
 | 5 | Acceptance, deploy-candidate and Stripe workflows against this code | NOT EXECUTED: pinned to `f503041` and migration `c7d8e9f0a1b2` | Engineering, after integration |
 | 6 | Owner approval of the integration | Outstanding | Owner |
 
@@ -129,6 +129,8 @@ could not double-issue, double-draft, double-pay or double-reserve. A second com
 | Written owner exception for this one identifier, with an end date | Acceptable if the red check would hide a new problem |
 | Downgrade | Rejected: older releases checked are affected too, and carry other advisories |
 | Build a patched package | Possible, but GeoCore would own its supply chain and upkeep |
+
+**Owner decision, 29 December 2026: keep the audit red until a fixed Pillow is released.** No exception is in place.
 
 The audit was not suppressed. [#85](https://github.com/SMC-OS/GeoCore-OS/pull/85) clears the pypdf finding
 (CVE-2026-150312). With it applied, Pillow is the only Python finding left, so the check stays red.

@@ -136,7 +136,7 @@ Downgrading removes the data in the new tables.
 
 ## Decisions for the owner
 
-1. Pillow: accept a documented, temporary exception, or keep the check red until a fix is released.
+1. Pillow: decided on 29 December 2026. The check stays red until a fixed version is released.
 2. Provide Stripe test-mode keys as repository secrets.
 3. Authorise a staging recovery exercise and name an inbox for the email check.
 4. Whether customers must approve drawings online before the pilot.
