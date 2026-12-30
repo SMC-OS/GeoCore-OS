@@ -5,6 +5,16 @@ on:
   pull_request:
 
 jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan tracked files and full git history for credential formats
+        run: python3 scripts/qa/scan_secrets.py --history
+
   dependency-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -16,7 +26,12 @@ jobs:
       - name: Audit pinned Python requirements
         run: |
           pip install pip-audit
-          pip-audit -r requirements.txt --no-deps --disable-pip
+          # Temporary exception, accepted by the owner on 2026-12-30.
+          # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9, medium) is in Pillow's ImageMath.
+          # GeoCore and ReportLab do not use ImageMath, and 13.0.0 is the newest
+          # release, so there is no fixed version to move to. Remove this flag as
+          # soon as one exists, or before any code starts using ImageMath.
+          pip-audit -r requirements.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940
       - uses: pnpm/action-setup@v4
         with:
           version: 9.0.0
