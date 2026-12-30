@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, null, select, update
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import require_role
@@ -186,7 +186,7 @@ def purge_workspace(tenant_id: uuid.UUID, db: Session = Depends(get_db)):
     # references while legal retention is decided. Clear their site location
     # and free-text fields rather than retaining identifiable workspace data.
     db.execute(update(Project).where(Project.tenant_id == tenant_id).values(name="Deleted project", notes=None, description=None, site_address_line1=None, site_address_line2=None, site_city=None, site_postcode=None))
-    db.execute(update(Quote).where(Quote.tenant_id == tenant_id).values(title="Deleted quote", postcode=None, site_address_line1=None, site_address_line2=None, site_city=None, site_postcode=None, scope_of_works=None, notes=None, exclusions=None, terms=None))
+    db.execute(update(Quote).where(Quote.tenant_id == tenant_id).values(title="Deleted quote", postcode=None, site_address_line1=None, site_address_line2=None, site_city=None, site_postcode=None, scope_of_works=None, notes=None, exclusions=None, terms=None, payment_schedule=null()))
     for user in db.scalars(select(User).where(User.tenant_id == tenant_id)):
         user.name = "Deleted user"
         user.email = f"purged-{user.id}@deleted.invalid"

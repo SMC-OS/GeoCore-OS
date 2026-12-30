@@ -297,6 +297,11 @@ class QuoteService:
 
         return project
 
+    @staticmethod
+    def _require_unpriced_draft(quote) -> None:
+        if quote.quote_kind != "stone" or quote.status != "draft" or quote.total is not None:
+            raise QuoteEditStateError("Only an unpriced stone draft can be completed here.")
+
     def create(self, db: Session, quote: QuoteRequest, tenant_id: uuid.UUID | None = None) -> dict:
         if (
             quote.customer_id is not None
@@ -312,8 +317,13 @@ class QuoteService:
             pending = crud.get_quote_by_id(db, quote.draft_id, tenant_id)
             if pending is None:
                 raise QuoteNotFoundError(quote.draft_id)
-            if pending.quote_kind != "stone" or pending.status != "draft" or pending.total is not None:
-                raise QuoteEditStateError("Only an unpriced stone draft can be completed here.")
+            self._require_unpriced_draft(pending)
+            db.refresh(pending, with_for_update=True)
+            self._require_unpriced_draft(pending)
+            from app.estimating.service import latest_estimate
+
+            if latest_estimate(db, pending.id) is not None:
+                raise QuoteEditStateError("This draft was priced from a take-off estimate. Save a new version of the estimate instead.")
         result = self.calculator.calculate(db, quote, tenant_id=tenant_id)
         return self.save_stone(db, quote, result, tenant_id, replace=pending)
 
@@ -365,7 +375,8 @@ class QuoteService:
             # re-prices a quote a customer already holds. An anonymous
             # quote (ADR-023, tenant_id=None) has no workspace to ask,
             # and falls back to the column default.
-            currency=self._tenant_currency(db, tenant_id),
+            # A replaced draft keeps the currency it was created in.
+            currency=pending.currency if pending else self._tenant_currency(db, tenant_id),
             subtotal=result.get("subtotal", result["price_before_vat"]),
             discount_amount=result.get("discount_amount"),
             vat_rate=result.get("vat_rate", 0.20),
@@ -642,6 +653,11 @@ class QuoteService:
             raise QuoteNotFoundError(quote_id)
         if quote.total is None:
             raise QuotePricingPendingError("Add material prices before sending or approving this quote.")
+        # Locked, as in approve(), so the quote cannot be re-priced between
+        # these checks and being marked as sent.
+        db.refresh(quote, with_for_update=True)
+        if quote.total is None:
+            raise QuotePricingPendingError("Add material prices before sending or approving this quote.")
         if quote.status == "sent":
             return quote
         if quote.status != "draft":
@@ -725,7 +741,10 @@ class QuoteService:
                 quote_id=quote.id,
             )
 
-        if communication.status == "sent" and quote.status != "sent":
+        # Sending commits, so nothing above still holds. Look again, locked:
+        # a quote approved or left without a price meanwhile keeps its state.
+        db.refresh(quote, with_for_update=True)
+        if communication.status == "sent" and quote.status == "draft" and quote.total is not None:
             quote = crud.mark_quote_sent(db, quote_id, tenant_id, datetime.now(timezone.utc))
             automation_dispatcher.dispatch_quote_sent(db, quote)
 

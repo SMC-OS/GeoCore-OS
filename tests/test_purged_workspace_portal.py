@@ -67,7 +67,8 @@ def privacy_portal_api(tmp_path, monkeypatch):
             db.add_all([user, customer])
             db.flush()
             quote = Quote(tenant_id=tenant.id, customer_id=customer.id,
-                          price_before_vat=1000, vat=200, total=1200)
+                          price_before_vat=1000, vat=200, total=1200,
+                          payment_schedule=[{"label": "Deposit", "due": "When Synthetic Person returns", "net": "1000.00", "vat": "200.00", "total": "1200.00"}])
             db.add(quote)
             db.flush()
             token = f"synthetic-portal-{identity}"
@@ -103,6 +104,8 @@ def test_workspace_purge_ends_old_public_portal_access(privacy_portal_api):
     assert client.get(base + "/messages").status_code == 404
     with session_type(engine) as db:
         assert db.get(PortalLink, fixture["link"]).status == "revoked"
+        assert db.get(Quote, fixture["quote"]).payment_schedule is None
+        assert db.get(Quote, fixtures["b"]["quote"]).payment_schedule is not None
     other = client.get(f"/api/v1/portal-links/token/{fixtures['b']['token']}/messages")
     assert other.status_code == 200 and other.json()[0]["body"] == "Private synthetic message b"
 
