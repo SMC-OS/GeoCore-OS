@@ -1,6 +1,6 @@
 # GeoCore stone and finance programme: engineering report
 
-28 December 2026. **Production release stays on HOLD.** Nothing was merged or deployed.
+28 December 2026, CI and Pillow updated 30 December. **Production release stays on HOLD.** Only PR #85 is merged, into the QA branch. Nothing was deployed.
 
 Statuses: PASS means the whole requirement was checked with evidence. FAIL, BLOCKED and NOT EXECUTED mean what they say.
 A requirement checked only in part is not marked PASS.
@@ -8,8 +8,8 @@ A requirement checked only in part is not marked PASS.
 ## Where it stands
 
 The estimating, fabrication, purchasing and finance work is built, tested and open as draft pull requests.
-The pilot cannot be approved yet: Stripe, real email and staging recovery are blocked on the owner, and the
-dependency audit stays red until a decision about Pillow.
+The pilot cannot be approved yet: Stripe, real email and staging recovery are blocked on the owner.
+All CI checks pass, with one temporary audit exception for Pillow.
 
 ## Baseline and PR #78
 
@@ -19,34 +19,37 @@ dependency audit stays red until a decision about Pillow.
 
 ## Pull requests
 
-Review in this order. Each is a draft and is based on the one before it.
+Review #80 to #84 in this order. Each is a draft and is based on the one before it. #85 is merged into the QA branch
+(`d8ca292`), and #80 to #84 were updated from it.
 
 | PR | Contents | Head |
 | --- | --- | --- |
-| [#80](https://github.com/SMC-OS/GeoCore-OS/pull/80) | Take-off geometry and pricing | `611bd74` |
-| [#81](https://github.com/SMC-OS/GeoCore-OS/pull/81) | Drawings, slabs, supplier quotes, rejected goods | `c812674` |
-| [#82](https://github.com/SMC-OS/GeoCore-OS/pull/82) | Job position, invoices, payments, alerts, overview | `e590d3b` |
-| [#83](https://github.com/SMC-OS/GeoCore-OS/pull/83) | Worked kitchen journey, demo data, recovery drill | `3cdb01b` |
-| [#84](https://github.com/SMC-OS/GeoCore-OS/pull/84) | All screens, guides, this report | `ca411d5`, then the commit with this report |
-| [#85](https://github.com/SMC-OS/GeoCore-OS/pull/85) | pypdf security update, independent of the others | `ea8342c` |
+| [#80](https://github.com/SMC-OS/GeoCore-OS/pull/80) | Take-off geometry and pricing | `c933113` |
+| [#81](https://github.com/SMC-OS/GeoCore-OS/pull/81) | Drawings, slabs, supplier quotes, rejected goods | `cc1be73` |
+| [#82](https://github.com/SMC-OS/GeoCore-OS/pull/82) | Job position, invoices, payments, alerts, overview | `6385aec` |
+| [#83](https://github.com/SMC-OS/GeoCore-OS/pull/83) | Worked kitchen journey, demo data, recovery drill | `1692900` |
+| [#84](https://github.com/SMC-OS/GeoCore-OS/pull/84) | All screens, guides, this report | `9dbb9d4`, then the commit with this update |
+| [#85](https://github.com/SMC-OS/GeoCore-OS/pull/85) | pypdf security update and the Pillow audit exception. Merged | `5a96d18` |
 
 ## CI on those heads
 
-Each head ran twice, for the push and for the pull request.
+Each head ran twice, for the push and for the pull request. Both runs passed every check.
 
 | PR | Head | backend | frontend | e2e | secret-scan | dependency-audit | Runs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| #80 | `611bd74` | PASS | PASS | PASS | PASS | FAIL | 52373846414, 52373850574 |
-| #81 | `c812674` | PASS | PASS | PASS | PASS | FAIL | 52373845069, 52373853588 |
-| #82 | `e590d3b` | PASS | PASS | PASS | PASS | FAIL | 52373845615, 52373852600 |
-| #83 | `3cdb01b` | PASS | PASS | PASS | PASS | FAIL | 52373846837, 52373855066 |
-| #84 | `ca411d5` | PASS | PASS | FAIL | PASS | FAIL | 52376025497, 52376033570 |
-| #85 | `ea8342c` | PASS | PASS | PASS | PASS | FAIL | 52373844407, 52373853996 |
+| #80 | `c933113` | PASS | PASS | PASS | PASS | PASS | 52859079181, 52859085878 |
+| #81 | `cc1be73` | PASS | PASS | PASS | PASS | PASS | 52859079171, 52859086589 |
+| #82 | `6385aec` | PASS | PASS | PASS | PASS | PASS | 52859079876, 52859086680 |
+| #83 | `1692900` | PASS | PASS | PASS | PASS | PASS | 52859080837, 52859088700 |
+| #84 | `9dbb9d4` | PASS | PASS | PASS | PASS | PASS | 52859079866, 52859084602 |
+| #85 | `5a96d18` | PASS | PASS | PASS | PASS | PASS | 52849320159, 52849327224 |
+| QA branch | `d8ca292` | PASS | PASS | PASS | PASS | PASS | 52859015193, 52859025294 |
 
-On `ca411d5`: 2,051 backend tests passed with 28 skipped, 458 web tests passed, and 76 of 77 end-to-end tests passed.
+On `9dbb9d4`: 2,051 backend tests passed with 28 skipped, 459 web tests passed, and all 77 end-to-end tests passed.
+The result of the commit with this update is on the pull request, not in this table.
 
-- **dependency-audit** fails on every branch because of new advisories in packages the base already used. See below.
-- **e2e on #84** passed once and failed once on `ca411d5`: the new position panel shows the same contract total as the older ledger, so a test found two matches when the panel loaded first. On `3b48887` (runs 52379183299 and 52379190690) two tests failed in both runs, because the name given to the new cost table matched the test's "Category" field. The code was corrected both times: the position now refreshes with the ledger, and the table has a distinct name. The result of the last commit is on the pull request, not in this table.
+- **dependency-audit** failed on every branch until PR #85, because of new advisories in packages the base already used. It passes now with one exception, described under Security advisories.
+- **e2e on #84** failed on two earlier commits. On `ca411d5` it failed in one of two runs: the new position panel shows the same contract total as the older ledger, so a test found two matches when the panel loaded first. On `3b48887` two tests failed in both runs, because the name given to the new cost table matched the test's "Category" field. Both are fixed: the position now refreshes with the ledger, the test looks for the exact ledger figure, and the table has a distinct name.
 
 ## Requirements
 
@@ -126,14 +129,14 @@ Downgrading removes the data in the new tables.
 
 ## Security advisories in existing packages
 
-- **pypdf 6.21.4**, high: fixed by PR #85. Used only in tests.
+- **pypdf 6.21.4**, high: fixed by PR #85, which moves it to 7.2.0. Used only in tests.
 - **Pillow 13.0.0**, medium, GHSA-rr9w-vmjp-9cg9: no fixed release exists. It affects `ImageMath`, which neither GeoCore nor ReportLab uses.
+  The owner accepted a temporary exception on 30 December 2026. `ci.yml` ignores only this advisory (CVE-2026-137940), and any other Python advisory still fails the check. Remove the exception when Pillow releases a fix, or before any code starts using `ImageMath`.
 - **JavaScript packages**: 9 moderate findings, none high, so this part of the gate passes. The Next.js 16.4.1 command line also reports a known vulnerability. The version was not changed here.
 
 ## Decisions for the owner
 
-1. Pillow: accept a documented, temporary exception, or keep the check red until a fix is released.
-2. Provide Stripe test-mode keys as repository secrets.
-3. Authorise a staging recovery exercise and name an inbox for the email check.
-4. Whether customers must approve drawings online before the pilot.
-5. The release itself.
+1. Provide Stripe test-mode keys as repository secrets.
+2. Authorise a staging recovery exercise and name an inbox for the email check.
+3. Whether customers must approve drawings online before the pilot.
+4. The release itself.
