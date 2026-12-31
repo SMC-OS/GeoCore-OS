@@ -34,11 +34,13 @@ def next_number(db, tenant) -> str:
 def issue_invoice(db, quote):
     """Return (reference, snapshot). The first call issues the invoice: validates the workspace's supplier settings,
     allocates the next number and freezes the snapshot. Later calls return the stored values unchanged."""
+    # The quote first, so the document cannot be numbered at a price that is being changed. Quote before workspace is
+    # the order every quote write uses. key_share leaves room for rows that only refer to this quote.
+    db.refresh(quote, with_for_update={"key_share": True})
     # Serialises both concurrent first downloads and sequence-setting changes.
     tenant = lock_tenant(db, quote.tenant_id)
     if tenant is None:
         raise ValueError("Invoice requires a workspace")
-    db.refresh(quote)
     if quote.invoice_number:
         return quote.invoice_number, quote.invoice_snapshot
     staged = db.scalar(select(CustomerInvoice.id).join(Project, Project.id == CustomerInvoice.project_id).where(
