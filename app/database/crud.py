@@ -64,6 +64,7 @@ from app.database.models import (
     PurchaseReceiptItem,
     Quote,
     QuoteItem,
+    StoneSlab,
     Subscription,
     Task,
     Tenant,
@@ -1399,6 +1400,7 @@ def create_appointment(
     created_by_user_id: uuid.UUID,
     scheduled_at: datetime,
     notes: str | None = None,
+    kind: str = "site_visit",
     commit: bool = True,
 ) -> Appointment:
     row = Appointment(
@@ -1408,6 +1410,7 @@ def create_appointment(
         created_by_user_id=created_by_user_id,
         scheduled_at=scheduled_at,
         notes=notes,
+        kind=kind,
     )
     db.add(row)
     # Sprint 022 — commit=False lets a caller (ProjectService's Sprint 021
@@ -2866,6 +2869,30 @@ def sum_received_quantity_for_item(db: Session, purchase_order_item_id: uuid.UUI
     return float(total) if total is not None else 0.0
 
 
+def sum_rejected_quantity_for_item(db: Session, purchase_order_item_id: uuid.UUID) -> float:
+    return float(db.scalar(
+        select(func.coalesce(func.sum(PurchaseReceiptItem.quantity_rejected), 0))
+        .where(PurchaseReceiptItem.purchase_order_item_id == purchase_order_item_id)
+    ))
+
+
+def sum_allocated_quantity(db: Session, tenant_id: uuid.UUID, *, purchase_order_item_id=None, material_requirement_id=None) -> float:
+    stmt = select(func.coalesce(func.sum(ProjectMaterialAllocation.quantity), 0)).where(ProjectMaterialAllocation.tenant_id == tenant_id)
+    if purchase_order_item_id is not None:
+        stmt = stmt.where(ProjectMaterialAllocation.purchase_order_item_id == purchase_order_item_id)
+    if material_requirement_id is not None:
+        stmt = stmt.where(ProjectMaterialAllocation.material_requirement_id == material_requirement_id)
+    return float(db.scalar(stmt))
+
+
+def count_booked_slabs(db: Session, purchase_order_item_id: uuid.UUID, *, status: str | None = None) -> int:
+    """Slabs booked into stock from one order line, optionally in one status."""
+    stmt = select(func.count()).select_from(StoneSlab).where(StoneSlab.purchase_order_item_id == purchase_order_item_id)
+    if status is not None:
+        stmt = stmt.where(StoneSlab.status == status)
+    return db.scalar(stmt)
+
+
 def create_purchase_receipt(db: Session, *, items: list[dict], commit: bool = True, **fields) -> PurchaseReceipt:
     receipt = PurchaseReceipt(id=fields.pop("id", uuid.uuid4()), **fields)
     db.add(receipt)
@@ -2903,11 +2930,10 @@ def list_purchase_receipt_items(db: Session, purchase_receipt_id: uuid.UUID) -> 
     return list(db.scalars(stmt).all())
 
 
-def create_material_allocation(db: Session, **fields) -> ProjectMaterialAllocation:
+def create_material_allocation(db: Session, *, commit: bool = True, **fields) -> ProjectMaterialAllocation:
     row = ProjectMaterialAllocation(id=fields.pop("id", uuid.uuid4()), **fields)
     db.add(row)
-    db.commit()
-    db.refresh(row)
+    _commit_or_flush(db, row, commit)
     return row
 
 

@@ -114,7 +114,7 @@ class CalendarService:
                 CalendarItem(
                     id=f"site_visit:{appointment.id}",
                     type="site_visit",
-                    title=f"Site visit: {project.name}" if project else "Site visit",
+                    title=(label := (appointment.kind or "site_visit").replace("_", " ").capitalize()) + (f": {project.name}" if project else ""),
                     subtitle=customer_name(project.customer_id) if project else None,
                     at=appointment.scheduled_at,
                     all_day=False,

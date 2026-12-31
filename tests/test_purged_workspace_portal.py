@@ -15,10 +15,10 @@ from app.core.config import settings
 from app.database.database import get_db
 from app.database.models import (
     ActivityLog, Customer, Document, Message, PortalLink, Project, Quote,
-    QuoteItem, StoneEstimate, Tenant, User, WorkspaceDeletion,
+    QuoteItem, Tenant, User, WorkspaceDeletion,
 )
 from app.portal.router import router as portal_router
-from app.privacy.router import router as privacy_router
+from app.privacy.router import _OPERATIONS, router as privacy_router
 
 
 @compiles(JSONB, "sqlite")
@@ -30,7 +30,7 @@ def _jsonb_sqlite(type_, compiler, **kw):
 def privacy_portal_api(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'privacy-portal.db'}")
     for model in (Tenant, User, Customer, Project, Quote, QuoteItem, Document,
-                  Message, PortalLink, ActivityLog, WorkspaceDeletion, StoneEstimate):
+                  Message, PortalLink, ActivityLog, WorkspaceDeletion, *_OPERATIONS):
         model.__table__.create(engine)
 
     class PrivacySession(Session):

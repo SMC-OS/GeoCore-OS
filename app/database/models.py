@@ -18,6 +18,7 @@ yet except activity_log/notifications (see app/activity, app/notifications).
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
@@ -25,11 +26,14 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -1016,6 +1020,8 @@ class Appointment(Base):
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
 
+    # site_visit, templating, installation
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, server_default="site_visit")
     scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False, server_default="scheduled")
     notes: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -2070,7 +2076,11 @@ class PurchaseReceiptItem(Base):
     purchase_order_item_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("purchase_order_items.id"), nullable=False, index=True
     )
+    # Accepted goods only. Damaged or wrong goods are recorded beside it, never
+    # counted as received, so they keep the PO, the cost and the gate open.
     quantity_received: Mapped[float] = mapped_column(Float, nullable=False)
+    quantity_rejected: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
+    rejection_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
 
 class ProjectMaterialAllocation(Base):
@@ -2190,3 +2200,159 @@ class StoneEstimate(Base):
     costing: Mapped[dict] = mapped_column(JSONB, nullable=False)
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectDrawing(Base):
+    """A drawing of one part of a job. The content lives in its revisions."""
+
+    __tablename__ = "project_drawings"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.id"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DrawingRevision(Base):
+    """One numbered issue of a drawing. Its measurements and file never change
+    once saved: a change is the next revision. The revision to cut from is the
+    one whose status is `approved`, and it stays approved until a newer
+    revision has itself been approved."""
+
+    __tablename__ = "drawing_revisions"
+    __table_args__ = (
+        UniqueConstraint("drawing_id", "number", name="uq_drawing_revisions_number"),
+        Index("uq_drawing_revisions_one_approved", "drawing_id", unique=True, postgresql_where=text("status = 'approved'")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    drawing_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("project_drawings.id"), nullable=False, index=True)
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    # draft, submitted, approved, rejected, withdrawn, superseded
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="draft")
+    spec: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    takeoff: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    change_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    internal_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    original_filename: Mapped[str | None] = mapped_column(String, nullable=True)
+    storage_filename: Mapped[str | None] = mapped_column(String, nullable=True)
+    content_type: Mapped[str | None] = mapped_column(String, nullable=True)
+    size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # What approving this revision changes against the previous production
+    # drawing (or the quoted take-off), and who accepted the consequence.
+    impact: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    review_status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
+    review_outcome: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DrawingDecision(Base):
+    """Append-only approval history."""
+
+    __tablename__ = "drawing_decisions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    revision_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("drawing_revisions.id"), nullable=False, index=True)
+    party: Mapped[str] = mapped_column(String(20), nullable=False)
+    decision: Mapped[str] = mapped_column(String(20), nullable=False)
+    decided_by_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recorded_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StoneSlab(Base):
+    """One physical slab or usable remnant in the workspace's own stock."""
+
+    __tablename__ = "stone_slabs"
+    __table_args__ = (UniqueConstraint("tenant_id", "reference", name="uq_stone_slabs_reference"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    reference: Mapped[str] = mapped_column(String(60), nullable=False)
+    material_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    material_family: Mapped[str] = mapped_column(String(30), nullable=False)
+    finish: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    thickness_mm: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    length_mm: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    width_mm: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    location: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    supplier_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    supplier_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    # available, reserved, consumed, damaged
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="available", index=True)
+    parent_slab_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("stone_slabs.id"), nullable=True)
+    purchase_order_item_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("purchase_order_items.id"), nullable=True, index=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SlabReservation(Base):
+    """A slab held for a job. The partial unique index makes a second live
+    reservation of the same slab impossible, whatever the application does."""
+
+    __tablename__ = "slab_reservations"
+    __table_args__ = (Index("uq_slab_reservations_live", "slab_id", unique=True, postgresql_where=text("status = 'active'")),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    slab_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("stone_slabs.id"), nullable=False, index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.id"), nullable=False, index=True)
+    material_requirement_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("project_material_requirements.id"), nullable=True, index=True)
+    # active, released, consumed
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="active")
+    used_area_m2: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    remnant_area_m2: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    waste_area_m2: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SupplierQuote(Base):
+    """A price a supplier actually gave, typed in by the workspace. GeoCore
+    never supplies prices. Choosing one creates a DRAFT purchase order that a
+    person must still approve."""
+
+    __tablename__ = "supplier_quotes"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.id"), nullable=False, index=True)
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("catalogue_suppliers.id"), nullable=True)
+    supplier_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    lead_time_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    vat_rate: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False)
+    delivery_charge: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="received")
+    purchase_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SupplierQuoteItem(Base):
+    __tablename__ = "supplier_quote_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    supplier_quote_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("supplier_quotes.id", ondelete="CASCADE"), nullable=False, index=True)
+    material_requirement_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("project_material_requirements.id"), nullable=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    unit: Mapped[str] = mapped_column(String(20), nullable=False)
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)

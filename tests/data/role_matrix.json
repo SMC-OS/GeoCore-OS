@@ -123,6 +123,14 @@
   "owner": "allowed",
   "staff": "allowed"
  },
+ "GET /api/v1/drawing-revisions/{revision_id}/file": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "GET /api/v1/drawings/{drawing_id}/compare": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
  "GET /api/v1/invitations": {
   "owner": "allowed",
   "staff": "forbidden"
@@ -203,11 +211,27 @@
   "owner": "allowed",
   "staff": "allowed"
  },
+ "GET /api/v1/projects/{project_id}/drawings": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "GET /api/v1/projects/{project_id}/fabrication-readiness": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
  "GET /api/v1/projects/{project_id}/financials/summary": {
   "owner": "allowed",
   "staff": "allowed"
  },
  "GET /api/v1/projects/{project_id}/requirements": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "GET /api/v1/projects/{project_id}/slab-reconciliation": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "GET /api/v1/projects/{project_id}/supplier-quotes": {
   "owner": "allowed",
   "staff": "allowed"
  },
@@ -264,6 +288,10 @@
   "staff": "allowed"
  },
  "GET /api/v1/quotes/{quote_id}/revisions": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "GET /api/v1/slabs": {
   "owner": "allowed",
   "staff": "allowed"
  },
@@ -427,6 +455,34 @@
   "owner": "allowed",
   "staff": "allowed"
  },
+ "POST /api/v1/drawing-revisions/{revision_id}/contractor-decision": {
+  "owner": "allowed",
+  "staff": "forbidden"
+ },
+ "POST /api/v1/drawing-revisions/{revision_id}/customer-decision": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/drawing-revisions/{revision_id}/file": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/drawing-revisions/{revision_id}/review": {
+  "owner": "allowed",
+  "staff": "forbidden"
+ },
+ "POST /api/v1/drawing-revisions/{revision_id}/submit": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/drawing-revisions/{revision_id}/withdraw": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/drawings/{drawing_id}/revisions": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
  "POST /api/v1/estimate": {
   "owner": "allowed",
   "staff": "allowed"
@@ -511,7 +567,19 @@
   "owner": "allowed",
   "staff": "allowed"
  },
+ "POST /api/v1/projects/{project_id}/drawings": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
  "POST /api/v1/projects/{project_id}/requirements": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/projects/{project_id}/requirements/from-takeoff": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/projects/{project_id}/supplier-quotes": {
   "owner": "allowed",
   "staff": "allowed"
  },
@@ -584,6 +652,30 @@
   "staff": "allowed"
  },
  "POST /api/v1/requirements/{requirement_id}/cancel": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/slabs": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/slabs/{slab_id}/consume": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/slabs/{slab_id}/damage": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/slabs/{slab_id}/release": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/slabs/{slab_id}/reserve": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/supplier-quotes/{quote_id}/create-purchase-order": {
   "owner": "allowed",
   "staff": "allowed"
  },

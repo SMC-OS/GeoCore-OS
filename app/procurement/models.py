@@ -14,7 +14,7 @@ import math
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # --- Material requirements ---------------------------------------------
 
@@ -171,6 +171,7 @@ class PurchaseOrderItemOut(BaseModel):
     unit_cost: float
     line_total: float
     quantity_received: float = 0.0
+    quantity_rejected: float = 0.0
 
     model_config = {"from_attributes": True}
 
@@ -246,14 +247,29 @@ class PurchaseOrderOut(BaseModel):
 
 
 class PurchaseReceiptItemIn(BaseModel):
+    """`quantity_received` is what was accepted. Damaged or wrong goods go in
+    `quantity_rejected` with a reason and never count as received."""
+
     purchase_order_item_id: uuid.UUID
     quantity_received: float
+    quantity_rejected: float = 0.0
+    rejection_reason: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _something_arrived(self):
+        if not math.isfinite(self.quantity_rejected) or self.quantity_rejected < 0:
+            raise ValueError("quantity_rejected must be a finite number, not negative")
+        if self.quantity_received + self.quantity_rejected <= 0:
+            raise ValueError("quantity_received must be greater than zero unless goods were rejected")
+        if self.quantity_rejected > 0 and not (self.rejection_reason or "").strip():
+            raise ValueError("Say why the goods were rejected")
+        return self
 
     @field_validator("quantity_received")
     @classmethod
     def _positive(cls, value: float) -> float:
-        if not math.isfinite(value) or value <= 0:
-            raise ValueError("quantity_received must be a finite number greater than zero")
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("quantity_received must be a finite number, not negative")
         return value
 
 
@@ -273,6 +289,8 @@ class PurchaseReceiptItemOut(BaseModel):
     id: uuid.UUID
     purchase_order_item_id: uuid.UUID
     quantity_received: float
+    quantity_rejected: float = 0.0
+    rejection_reason: str | None = None
 
     model_config = {"from_attributes": True}
 
