@@ -91,6 +91,9 @@ class EstimatingService:
                 raise QuoteNotFoundError(quote_id)
             if draft.status != "draft" or draft.quote_kind != "stone":
                 raise QuoteEditStateError("Only a draft stone quote can be re-estimated. Create a revision of an approved quote first.")
+            if draft.invoice_number and draft.total is not None:
+                raise QuoteEditStateError(f"Invoice {draft.invoice_number} has been issued for this quote, so its price cannot change. "
+                                          "Approve the quote, then create a revision.")
             customer_id = customer_id or draft.customer_id
             site_address_line1 = site_address_line1 or draft.site_address_line1
             postcode = postcode or draft.site_postcode

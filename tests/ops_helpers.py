@@ -23,11 +23,12 @@ class Workspace:
         self.tenant = tenant_service.create(db, TenantCreate(name=f"{name} {tag}"))
         self.id = self.tenant.id
         self.owner = self._user("Owner", tag)
+        self.owner_id = self.last_user.id
         self.staff = self._user("Staff", tag)
         self.customer = crud.create_customer(db, id=uuid.uuid4(), tenant_id=self.id, name=f"{name} Customer", email=None, phone=None)
 
     def _user(self, role, tag):
-        user = auth_service.create_user(self.db, tenant_id=self.id, name=f"Pytest {role}", email=f"ops-{role.lower()}-{tag}@example.invalid",
+        user = self.last_user = auth_service.create_user(self.db, tenant_id=self.id, name=f"Pytest {role}", email=f"ops-{role.lower()}-{tag}@example.invalid",
                                         password=PASSWORD, role=role)
         return {"Authorization": "Bearer " + create_access_token(subject=str(user.id), tenant_id=str(self.id), token_version=user.token_version)}
 

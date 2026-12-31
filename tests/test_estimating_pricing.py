@@ -62,6 +62,12 @@ def test_stages(stages, amounts):
     assert [s["total"] for s in c["stages"]] == amounts
 
 
+@pytest.mark.parametrize("amount", ["100.005", "99.995", "0.014"])
+def test_a_fixed_stage_is_rounded_before_the_balance_is_worked_out(amount):
+    c = run(selling_price=200, vat_rate=0, stages=[{"label": "Deposit", "amount": amount}, {"label": "Balance"}])["customer"]
+    assert sum(D(s["total"]) for s in c["stages"]) == D(c["total"]) == D("200.00")
+
+
 def test_stage_pennies_always_reconcile():
     stages = [{"label": str(n), "percent": p} for n, p in enumerate(["33.33", "33.33", "33.34"])]
     for pennies in range(1, 400, 7):
