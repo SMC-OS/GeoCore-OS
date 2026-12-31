@@ -79,6 +79,14 @@ class ActivityType(str, Enum):
     SLAB_DAMAGED = "slab_damaged"
     SUPPLIER_QUOTE_RECORDED = "supplier_quote_recorded"
     SUPPLIER_QUOTE_SELECTED = "supplier_quote_selected"
+    CUSTOMER_INVOICE_DRAFTED = "customer_invoice_drafted"
+    CUSTOMER_INVOICE_ISSUED = "customer_invoice_issued"
+    CUSTOMER_INVOICE_VOIDED = "customer_invoice_voided"
+    CREDIT_NOTE_ISSUED = "credit_note_issued"
+    SUPPLIER_INVOICE_RECORDED = "supplier_invoice_recorded"
+    SUPPLIER_INVOICE_VOIDED = "supplier_invoice_voided"
+    PAYMENT_RECORDED = "payment_recorded"
+    PAYMENT_VOIDED = "payment_voided"
 
 
 class ActivityEventCreate(BaseModel):

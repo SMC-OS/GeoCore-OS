@@ -10,7 +10,7 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from app.database.models import Tenant, Quote, QuoteItem
+from app.database.models import CustomerInvoice, Project, Tenant, Quote, QuoteItem
 from app.quotes.models import QuoteRequest
 from app.quotes.calculator import QuoteCalculator
 from app.quotes.numbering import invoice_reference
@@ -71,6 +71,7 @@ def test_invoice_sequence_is_tenant_scoped_stable_customisable_and_skips_used_nu
     Tenant.__table__.create(engine)
     Quote.__table__.create(engine)
     QuoteItem.__table__.create(engine)
+    Project.__table__.create(engine);CustomerInvoice.__table__.create(engine)
     with Session(engine) as db:
         a=Tenant(name="A",slug="a",**_SUP);b=Tenant(name="B",slug="b",**_SUP)
         db.add_all([a,b]); db.flush()
@@ -135,7 +136,7 @@ def test_invoice_download_uses_persisted_reference_and_original_price(monkeypatc
     monkeypatch.setattr(service.activity_service, "log", Mock())
     monkeypatch.setattr(service.automation_dispatcher, "dispatch_quote_created", Mock())
     engine=create_engine("sqlite://")
-    Tenant.__table__.create(engine);Quote.__table__.create(engine);QuoteItem.__table__.create(engine)
+    Tenant.__table__.create(engine);Quote.__table__.create(engine);QuoteItem.__table__.create(engine);Project.__table__.create(engine);CustomerInvoice.__table__.create(engine)
     with Session(engine) as db:
         tenant=Tenant(name="Synthetic",slug="invoice-route",**_SUP)
         db.add(tenant);db.commit()

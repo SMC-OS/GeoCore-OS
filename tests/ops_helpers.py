@@ -44,6 +44,13 @@ class Workspace:
     def post(self, path, json=None, expect=201, **kw):
         return self.call("POST", path, expect=expect, json=json if json is not None else {}, **kw).json()
 
+    def can_invoice(self):
+        """Supplier details an invoice needs. Synthetic values only."""
+        for key, value in {"legal_name": "Synthetic Stone Ltd", "address_line1": "1 Test Yard", "postcode": "TE1 1ST", "vat_registered": True, "vat_number": "GB000000000",
+                           "payment_instructions": "Synthetic test data: do not pay", "payment_terms_days": 14, "invoice_prefix": "SYN"}.items():
+            setattr(self.tenant, key, value)
+        self.db.commit()
+
     def close(self):
         """Remove every row this workspace created, whatever table it is in."""
         self.db.rollback()

@@ -2356,3 +2356,103 @@ class SupplierQuoteItem(Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     unit: Mapped[str] = mapped_column(String(20), nullable=False)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+
+
+class CustomerInvoice(Base):
+    """A stage, variation or balance invoice, or a credit note against one.
+    Numbered from the same workspace sequence as the whole-quote invoice
+    (app/quotes/numbering.py). Issued documents never change: a correction is
+    a credit note."""
+
+    __tablename__ = "customer_invoices"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "number", name="uq_customer_invoices_number"),
+        UniqueConstraint("tenant_id", "idempotency_key", name="uq_customer_invoices_idempotency"),
+        # One live invoice per payment stage and per variation.
+        Index("uq_customer_invoices_stage", "project_id", "stage_index", unique=True,
+              postgresql_where=text("status IN ('draft', 'issued') AND stage_index IS NOT NULL")),
+        Index("uq_customer_invoices_variation", "variation_id", unique=True,
+              postgresql_where=text("status IN ('draft', 'issued') AND variation_id IS NOT NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # invoice, credit_note
+    status: Mapped[str] = mapped_column(String(20), nullable=False)  # draft, issued, credited (in full), void (draft only)
+    number: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    stage_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    variation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("variations.id"), nullable=True)
+    credits_invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("customer_invoices.id"), nullable=True, index=True)
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    net: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    vat: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    vat_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 4), nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    issued_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SupplierInvoice(Base):
+    """What a supplier or subcontractor charged. When it bills a purchase order
+    or a recorded cost it replaces that amount in the project position, so the
+    same cost is never counted twice."""
+
+    __tablename__ = "supplier_invoices"
+    __table_args__ = (
+        Index("uq_supplier_invoices_number", "tenant_id", text("lower(supplier_name)"), text("lower(number)"), "kind",
+              unique=True, postgresql_where=text("status <> 'void'")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="recorded")
+    supplier_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    number: Mapped[str] = mapped_column(String(120), nullable=False)
+    category: Mapped[str] = mapped_column(String(30), nullable=False)
+    purchase_order_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=True, index=True)
+    cost_entry_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("project_cost_entries.id", ondelete="SET NULL"), nullable=True, index=True)
+    credits_invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("supplier_invoices.id"), nullable=True, index=True)
+    net: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    vat: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    invoice_date: Mapped[date] = mapped_column(Date, nullable=False)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Payment(Base):
+    """Money that moved outside GeoCore and was recorded here. GeoCore never
+    moves money itself. A mistake is voided with a reason, not deleted."""
+
+    __tablename__ = "payments"
+    __table_args__ = (UniqueConstraint("tenant_id", "idempotency_key", name="uq_payments_idempotency"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.id"), nullable=False, index=True)
+    direction: Mapped[str] = mapped_column(String(3), nullable=False)  # in = customer side, out = supplier side
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # payment, refund
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="recorded")
+    customer_invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("customer_invoices.id"), nullable=True, index=True)
+    quote_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("quotes.id"), nullable=True, index=True)
+    supplier_invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("supplier_invoices.id"), nullable=True, index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    paid_on: Mapped[date] = mapped_column(Date, nullable=False)
+    method: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    reference: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -39,7 +39,7 @@ from app.portal.service import (
     portal_service,
 )
 from app.quotes.pdf import PDFGenerator, build_line_items, build_document_fields
-from app.quotes.numbering import issue_invoice
+from app.quotes.numbering import InvoicedInStages, issue_invoice
 from app.tenants import invoice_supplier
 from app.tenants.invoice_supplier import InvoiceSupplierIncomplete
 from app.tenants import identity as tenant_identity
@@ -121,7 +121,7 @@ def download_portal_invoice(token: str, quote_id: uuid.UUID, db: Session = Depen
 
     try:
         reference, snapshot = issue_invoice(db, quote)
-    except InvoiceSupplierIncomplete as exc:
+    except (InvoiceSupplierIncomplete, InvoicedInStages):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This invoice is not available yet.",
