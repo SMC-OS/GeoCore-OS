@@ -1,10 +1,18 @@
 """Estimate -> quote, through the real API and database."""
 
 import io
+import threading
+import uuid
+from types import SimpleNamespace
 
 import pytest
 from pypdf import PdfReader
+from sqlalchemy import update
 
+from app.database.database import SessionLocal
+from app.database.models import Quote
+from app.quotes.numbering import issue_invoice
+from app.quotes.service import QuotePricingPendingError, quote_service
 from tests.ops_helpers import Workspace, commercial, kitchen, quote_from_estimate
 
 
@@ -102,3 +110,114 @@ def test_other_workspace_sees_nothing(ws, client, db):
     finally:
         other.close()
     assert client.post("/api/v1/estimating/takeoff", json=kitchen()).status_code == 401
+
+
+def supplier_details(ws, **extra):
+    """What a workspace needs before it can issue an invoice."""
+    for field, value in {"legal_name": "Synthetic Stone Ltd", "address_line1": "1 Yard", "postcode": "TE1 1ST", "vat_registered": True,
+                         "vat_number": "GB000000000", "payment_instructions": "Bank transfer", "payment_terms_days": 30, **extra}.items():
+        setattr(ws.tenant, field, value)
+    ws.db.commit()
+
+
+def test_an_issued_invoice_cannot_be_re_priced(ws):
+    supplier_details(ws)
+    e = quote_from_estimate(ws)
+    path = f"/quotes/{e['quote_id']}"
+    ws.call("GET", f"{path}/invoice", expect=200)
+    number = ws.get(path)["invoice_number"]
+    refused = ws.post(f"{path}/estimates", {"takeoff": kitchen(), "pricing": commercial(selling_price="2500")}, expect=409)
+    assert number in refused["detail"]
+    q = ws.get(path)
+    assert (q["invoice_number"], q["total"]) == (number, 2400.0) and len(ws.get(f"{path}/estimates")) == 1
+    # The way forward: approve it, then price a revision, which has no number yet.
+    ws.post(f"{path}/approve", expect=200)
+    revision = ws.call("POST", f"{path}/revise", expect=201).json()
+    ws.post(f"/quotes/{revision['id']}/estimates", {"takeoff": kitchen(), "pricing": commercial(selling_price="2500")})
+    assert ws.get(f"/quotes/{revision['id']}")["invoice_number"] is None
+
+
+def test_re_estimating_keeps_the_quotes_currency(ws):
+    ws.tenant.currency = "EUR"
+    ws.db.commit()
+    e = quote_from_estimate(ws)
+    ws.tenant.currency = "GBP"
+    ws.db.commit()
+    ws.post(f"/quotes/{e['quote_id']}/estimates", {"takeoff": kitchen(), "pricing": commercial()})
+    assert ws.get(f"/quotes/{e['quote_id']}")["currency"] == "EUR"
+    assert ws.get(f"/quotes/{quote_from_estimate(ws)['quote_id']}")["currency"] == "GBP"
+
+
+def test_an_estimated_draft_is_not_completed_with_other_stone(ws):
+    e = quote_from_estimate(ws, pricing=commercial(selling_price=None))
+    refused = ws.post("/quote", {
+        "customer": "Ops", "customer_id": str(ws.customer.id), "site_address_line1": "1 Test Street", "postcode": "TE1 1ST",
+        "pricing_mode": "manual", "manual_price": 900, "draft_id": e["quote_id"],
+        "items": [{"material": "Other Granite", "thickness": "30mm", "length_mm": 1000, "width_mm": 600}],
+    }, expect=409)
+    assert "estimate" in refused["detail"]
+    q = ws.get(f"/quotes/{e['quote_id']}")
+    assert q["material"] == "Test Quartz" and q["total"] is None
+
+
+def while_re_pricing(ws, quote_id, total, action):
+    """Run `action` in another session while a re-price of the quote is still uncommitted, then let the re-price finish."""
+    results = []
+
+    def attempt():
+        with SessionLocal() as other:
+            try:
+                results.append(action(other))
+            except Exception as exc:
+                results.append(exc)
+
+    with SessionLocal() as pricing:
+        pricing.execute(update(Quote).where(Quote.id == quote_id).values(total=total))
+        worker = threading.Thread(target=attempt)
+        worker.start()
+        worker.join(timeout=1.5)
+        assert worker.is_alive(), "the action did not wait for the re-price"
+        pricing.commit()
+    worker.join(timeout=20)
+    assert not worker.is_alive()
+    return results[0]
+
+
+def test_sending_waits_for_a_re_price_and_refuses_an_unpriced_quote(ws):
+    quote_id = uuid.UUID(quote_from_estimate(ws)["quote_id"])
+    result = while_re_pricing(ws, quote_id, None, lambda db: quote_service.mark_sent(db, quote_id, ws.id))
+    assert isinstance(result, QuotePricingPendingError)
+    assert ws.get(f"/quotes/{quote_id}")["status"] == "draft"
+
+
+def test_emailing_does_not_mark_a_quote_sent_after_its_price_is_removed(ws, monkeypatch):
+    from app.communications.service import delivery_service
+
+    ws.customer.email = "ops-customer@example.invalid"
+    ws.db.commit()
+    quote_id = uuid.UUID(quote_from_estimate(ws)["quote_id"])
+
+    def deliver(db, **kwargs):
+        # The price is removed while the provider is accepting the message.
+        with SessionLocal() as other:
+            other.execute(update(Quote).where(Quote.id == quote_id).values(total=None))
+            other.commit()
+        return SimpleNamespace(status="sent")
+
+    monkeypatch.setattr(delivery_service, "send", deliver)
+    quote, _ = quote_service.send_and_mark_sent(ws.db, quote_id, ws.id, sender_user_id=ws.owner_id)
+    assert quote.status == "draft" and quote.sent_at is None
+
+
+def test_issuing_an_invoice_waits_for_a_re_price(ws):
+    supplier_details(ws)
+    quote_id = uuid.UUID(quote_from_estimate(ws)["quote_id"])
+
+    def issue(db):
+        quote = db.get(Quote, quote_id)
+        issue_invoice(db, quote)
+        total = quote.total  # what the document about to be printed would show
+        db.commit()
+        return total
+
+    assert while_re_pricing(ws, quote_id, 3000.0, issue) == 3000.0
