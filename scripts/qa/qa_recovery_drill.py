@@ -23,7 +23,7 @@ import matched_bundle  # noqa: E402
 import restore_upload_bundle as rub  # noqa: E402
 
 OUT = Path(os.environ.get("DRILL_WORK", "/tmp/qa-drill"))
-EXPECTED_MIGRATION = os.environ.get("QA_EXPECT_MIGRATION", "c7d8e9f0a1b2")
+EXPECTED_MIGRATION = os.environ.get("QA_EXPECT_MIGRATION", "f0a1b2c3d4e5")
 RESTORED_APP_PORT = int(os.environ.get("DRILL_RESTORED_APP_PORT", "8101"))
 ok = True
 
@@ -162,6 +162,7 @@ def restored_app_checks(rdsn, scratch, upr):
     import psycopg
     with psycopg.connect(rdsn) as c:
         docs = c.execute("select id::text, tenant_id::text, storage_filename, size_bytes from documents order by id").fetchall()
+        drawings = c.execute("select id::text, tenant_id::text, storage_filename, size_bytes from drawing_revisions where storage_filename is not null").fetchall()
         owners = c.execute(
             """select u.id::text, u.tenant_id::text, u.token_version from users u join subscriptions s on s.tenant_id = u.tenant_id
                where u.is_active and u.role = 'Owner' and u.email_verified_at is not null and s.status in ('active','trialing')
@@ -172,7 +173,9 @@ def restored_app_checks(rdsn, scratch, upr):
     wrong_size = [d for d in docs if d[2] in by_path and by_path[d[2]]["size_bytes"] != d[3]]
     check("every document row has its private file in the restored uploads (database -> file)", not missing, f"{len(missing)} missing of {len(docs)}")
     check("every restored document file has the size recorded in its row", not wrong_size, f"{len(wrong_size)} mismatched")
-    referenced = {d[2] for d in docs}
+    lost = [d for d in drawings if d[2] not in by_path or by_path[d[2]]["size_bytes"] != d[3]]
+    check("every drawing revision has its file, at the recorded size, in the restored uploads", not lost, f"{len(lost)} missing or wrong of {len(drawings)}")
+    referenced = {d[2] for d in docs + drawings}
     unreferenced = [p for p in by_path if p not in referenced]
     say(f"NOTE restored upload files not referenced by a document row: {len(unreferenced)} of {len(by_path)} (informational: other upload kinds)")
     tenants = {}
