@@ -255,6 +255,10 @@
   "owner": "allowed",
   "staff": "allowed"
  },
+ "GET /api/v1/quotes/{quote_id}/estimates": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
  "GET /api/v1/quotes/{quote_id}/invoice": {
   "owner": "allowed",
   "staff": "allowed"
@@ -427,6 +431,18 @@
   "owner": "allowed",
   "staff": "allowed"
  },
+ "POST /api/v1/estimating/price": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/estimating/quotes": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
+ "POST /api/v1/estimating/takeoff": {
+  "owner": "allowed",
+  "staff": "allowed"
+ },
  "POST /api/v1/invitations": {
   "owner": "allowed",
   "staff": "forbidden"
@@ -546,6 +562,10 @@
  "POST /api/v1/quotes/{quote_id}/approve": {
   "owner": "allowed",
   "staff": "forbidden"
+ },
+ "POST /api/v1/quotes/{quote_id}/estimates": {
+  "owner": "allowed",
+  "staff": "allowed"
  },
  "POST /api/v1/quotes/{quote_id}/handoff": {
   "owner": "allowed",

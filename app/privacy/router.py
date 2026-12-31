@@ -10,14 +10,14 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from sqlalchemy import delete, null, select, update
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import require_role
 from app.auth.models import UserRole
 from app.compliance.internal_auth import require_internal_compliance_auth
 from app.database.database import get_db
-from app.database.models import ActivityLog, Customer, Document, MarketingPreference, MarketingUnsubscribeToken, PortalLink, Project, Quote, Tenant, User, WorkspaceDeletion, WorkspaceExport
+from app.database.models import ActivityLog, Customer, Document, MarketingPreference, MarketingUnsubscribeToken, PortalLink, Project, Quote, StoneEstimate, Tenant, User, WorkspaceDeletion, WorkspaceExport
 from app.core.config import settings
 
 router = APIRouter(prefix="/privacy", tags=["privacy"])
@@ -64,7 +64,7 @@ def _status(row: WorkspaceDeletion | None) -> DeletionStatus:
 def _export_bytes(db: Session, tenant_id: uuid.UUID) -> bytes:
     def rows(model):
         return [{column.name: (str(getattr(row, column.name)) if getattr(row, column.name) is not None else None) for column in model.__table__.columns if column.name not in {"password_hash", "storage_filename"}} for row in db.scalars(select(model).where(model.tenant_id == tenant_id))]
-    data = {"customers": rows(Customer), "projects": rows(Project), "quotes": rows(Quote), "documents": rows(Document)}
+    data = {"customers": rows(Customer), "projects": rows(Project), "quotes": rows(Quote), "documents": rows(Document), "stone_estimates": rows(StoneEstimate)}
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("workspace-data.json", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
@@ -180,12 +180,13 @@ def purge_workspace(tenant_id: uuid.UUID, db: Session = Depends(get_db)):
         except OSError as exc:
             raise HTTPException(status_code=409, detail="Workspace files could not be purged") from exc
         db.delete(document)
+    db.execute(delete(StoneEstimate).where(StoneEstimate.tenant_id == tenant_id))
     db.execute(update(Customer).where(Customer.tenant_id == tenant_id).values(name="Deleted customer", email=None, phone=None, company_name=None, address_line1=None, address_line2=None, city=None, postcode=None, notes=None))
     # Quotes and projects may need to remain as neutral operational/accounting
     # references while legal retention is decided. Clear their site location
     # and free-text fields rather than retaining identifiable workspace data.
     db.execute(update(Project).where(Project.tenant_id == tenant_id).values(name="Deleted project", notes=None, description=None, site_address_line1=None, site_address_line2=None, site_city=None, site_postcode=None))
-    db.execute(update(Quote).where(Quote.tenant_id == tenant_id).values(title="Deleted quote", postcode=None, site_address_line1=None, site_address_line2=None, site_city=None, site_postcode=None, scope_of_works=None, notes=None, exclusions=None, terms=None))
+    db.execute(update(Quote).where(Quote.tenant_id == tenant_id).values(title="Deleted quote", postcode=None, site_address_line1=None, site_address_line2=None, site_city=None, site_postcode=None, scope_of_works=None, notes=None, exclusions=None, terms=None, payment_schedule=null()))
     for user in db.scalars(select(User).where(User.tenant_id == tenant_id)):
         user.name = "Deleted user"
         user.email = f"purged-{user.id}@deleted.invalid"

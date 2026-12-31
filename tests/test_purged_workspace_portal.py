@@ -15,7 +15,7 @@ from app.core.config import settings
 from app.database.database import get_db
 from app.database.models import (
     ActivityLog, Customer, Document, Message, PortalLink, Project, Quote,
-    QuoteItem, Tenant, User, WorkspaceDeletion,
+    QuoteItem, StoneEstimate, Tenant, User, WorkspaceDeletion,
 )
 from app.portal.router import router as portal_router
 from app.privacy.router import router as privacy_router
@@ -30,7 +30,7 @@ def _jsonb_sqlite(type_, compiler, **kw):
 def privacy_portal_api(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'privacy-portal.db'}")
     for model in (Tenant, User, Customer, Project, Quote, QuoteItem, Document,
-                  Message, PortalLink, ActivityLog, WorkspaceDeletion):
+                  Message, PortalLink, ActivityLog, WorkspaceDeletion, StoneEstimate):
         model.__table__.create(engine)
 
     class PrivacySession(Session):
@@ -67,7 +67,8 @@ def privacy_portal_api(tmp_path, monkeypatch):
             db.add_all([user, customer])
             db.flush()
             quote = Quote(tenant_id=tenant.id, customer_id=customer.id,
-                          price_before_vat=1000, vat=200, total=1200)
+                          price_before_vat=1000, vat=200, total=1200,
+                          payment_schedule=[{"label": "Deposit", "due": "When Synthetic Person returns", "net": "1000.00", "vat": "200.00", "total": "1200.00"}])
             db.add(quote)
             db.flush()
             token = f"synthetic-portal-{identity}"
@@ -103,6 +104,8 @@ def test_workspace_purge_ends_old_public_portal_access(privacy_portal_api):
     assert client.get(base + "/messages").status_code == 404
     with session_type(engine) as db:
         assert db.get(PortalLink, fixture["link"]).status == "revoked"
+        assert db.get(Quote, fixture["quote"]).payment_schedule is None
+        assert db.get(Quote, fixtures["b"]["quote"]).payment_schedule is not None
     other = client.get(f"/api/v1/portal-links/token/{fixtures['b']['token']}/messages")
     assert other.status_code == 200 and other.json()[0]["body"] == "Private synthetic message b"
 

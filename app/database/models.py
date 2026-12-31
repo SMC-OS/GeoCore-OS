@@ -263,6 +263,10 @@ class Quote(Base):
     subtotal: Mapped[float | None] = mapped_column(Float, nullable=True)
     discount_amount: Mapped[float | None] = mapped_column(Float, nullable=True)
 
+    # Agreed payment stages (label, due, net, vat, total as decimal strings).
+    # Customer-facing: printed on the document and used to bill the job.
+    payment_schedule: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
     # Sprint 036 — "sent" joins "draft" and "approved". A quote a customer
     # has actually received is the thing worth chasing, and it is what the
     # quote.sent automation trigger and the "unanswered quote" follow-up
@@ -2161,3 +2165,28 @@ class RevokedBrowserSession(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class StoneEstimate(Base):
+    """One saved take-off and costing behind a stone quote. Rows are never
+    edited: changing a draft quote adds the next version, so every quantity
+    and price stays traceable to the measurements that produced it.
+
+    `costing` is internal (costs, margin) and must never reach a customer
+    document or portal route; the customer's figures live on the quote."""
+
+    __tablename__ = "stone_estimates"
+    __table_args__ = (UniqueConstraint("quote_id", "version", name="uq_stone_estimates_quote_version"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=False, index=True)
+    quote_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("quotes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    spec: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    takeoff: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    pricing: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    costing: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

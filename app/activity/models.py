@@ -68,6 +68,7 @@ class ActivityType(str, Enum):
     PURCHASE_ORDER_RECEIPT_RECORDED = "purchase_order_receipt_recorded"
     PURCHASE_ORDER_ITEM_LINKED = "purchase_order_item_linked"
     MATERIAL_ALLOCATED = "material_allocated"
+    STONE_ESTIMATE_SAVED = "stone_estimate_saved"
 
 
 class ActivityEventCreate(BaseModel):
