@@ -453,9 +453,12 @@ class ProcurementService:
             return
         lines = []
         for item, po_status in crud.list_requirement_po_lines(db, requirement_id, tenant_id):
-            received = crud.sum_received_quantity_for_item(db, item.id)
-            if po_status in LIVE_PO_STATUSES:
-                lines.append((item.quantity, received, item.unit))
+            # A slab damaged after delivery no longer supplies the need: it
+            # has to be bought again, so it counts as neither ordered nor here.
+            damaged = crud.count_booked_slabs(db, item.id, status="damaged")
+            received = crud.sum_received_quantity_for_item(db, item.id) - damaged
+            if po_status in LIVE_PO_STATUSES and item.quantity - damaged > QUANTITY_TOLERANCE:
+                lines.append((item.quantity - damaged, received, item.unit))
             elif po_status == "cancelled" and received > QUANTITY_TOLERANCE:
                 lines.append((received, received, item.unit))
         if not lines:
@@ -693,12 +696,15 @@ class ProcurementService:
             owner = crud.lock_purchase_order(db, item.purchase_order_id, tenant_id) if item else None
             if owner is None:
                 raise AllocationLinkError(data.purchase_order_item_id)
-            free = crud.sum_received_quantity_for_item(db, item.id) - crud.sum_allocated_quantity(
-                db, tenant_id, purchase_order_item_id=item.id
+            # Slabs booked into stock are reserved from there, not from here.
+            free = (
+                crud.sum_received_quantity_for_item(db, item.id)
+                - crud.sum_allocated_quantity(db, tenant_id, purchase_order_item_id=item.id)
+                - crud.count_booked_slabs(db, item.id)
             )
             if data.quantity > free + QUANTITY_TOLERANCE:
                 db.rollback()
-                raise AllocationQuantityError(f"Only {max(free, 0):g} of this delivery has been accepted and is still unallocated")
+                raise AllocationQuantityError(f"Only {max(free, 0):g} of this delivery has been accepted and is neither allocated nor booked into slab stock")
         elif data.material_requirement_id is not None and requirement.status in REQUIREMENT_BLOCKING_STATUSES:
             raise AllocationQuantityError("This material has not been received yet, so it cannot be allocated")
 

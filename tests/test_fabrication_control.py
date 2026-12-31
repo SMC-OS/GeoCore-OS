@@ -13,7 +13,7 @@ from app.database.database import SessionLocal
 from app.database.models import DrawingRevision, SlabReservation
 from app.fabrication.slabs import ReserveIn, slab_service
 from app.workflows.gates import evaluate_stage_gates
-from tests.ops_helpers import Workspace, kitchen, quote_from_estimate
+from tests.ops_helpers import Workspace, commercial, kitchen, quote_from_estimate
 
 
 @pytest.fixture()
@@ -321,3 +321,140 @@ def test_other_companies_see_nothing(ws, rival, job):
     assert rival.get("/slabs") == []
     mine = slab(rival)[0]["id"]
     rival.post(f"/slabs/{mine}/reserve", {"project_id": job}, expect=404)
+
+
+# --- the right stone, once, at the right price ------------------------------
+
+
+def need_status(ws, job, req):
+    return next(r["status"] for r in ws.get(f"/projects/{job}/requirements") if r["id"] == req)
+
+
+def delivered_slab(ws, job, req):
+    """One slab ordered for a requirement and accepted. Returns the order line."""
+    po = ws.post(f"/supplier-quotes/{supplier_quote(ws, job, req, 'Alpha', '400')['id']}/create-purchase-order")
+    ws.post(f"/purchase-orders/{po['id']}/approve", expect=200)
+    ws.post(f"/purchase-orders/{po['id']}/order", expect=200)
+    line = po["items"][0]["id"]
+    ws.post(f"/purchase-orders/{po['id']}/receipts", {"items": [{"purchase_order_item_id": line, "quantity_received": 1}], "received_at": "2026-12-28T09:00:00Z"})
+    return line
+
+
+@pytest.mark.parametrize("wrong", [
+    {"material_name": "Carrara Marble", "material_family": "marble"}, {"thickness_mm": 30}, {"finish": "honed"},
+])
+def test_a_slab_of_the_wrong_stone_is_not_held_for_a_requirement(ws, job, wrong):
+    req = ws.post(f"/projects/{job}/requirements/from-takeoff")["created"][0]["id"]
+    s = slab(ws, **wrong)[0]
+    refused = ws.post(f"/slabs/{s['id']}/reserve", {"project_id": job, "material_requirement_id": req}, expect=409)
+    assert "Test Quartz 20mm polished" in refused["detail"]
+    assert need_status(ws, job, req) == "required" and ws.get("/slabs?status=available")[0]["id"] == s["id"]
+
+
+@pytest.mark.parametrize("same", [{"material_name": "test quartz"}, {"finish": None}])
+def test_case_and_an_unrecorded_finish_do_not_make_a_slab_the_wrong_stone(ws, job, same):
+    req = ws.post(f"/projects/{job}/requirements/from-takeoff")["created"][0]["id"]
+    ws.post(f"/slabs/{slab(ws, **same)[0]['id']}/reserve", {"project_id": job, "material_requirement_id": req}, expect=200)
+    assert need_status(ws, job, req) == "allocated"
+
+
+def test_a_typed_material_name_is_checked_and_an_unnamed_need_is_not(ws, job):
+    named, unnamed = (ws.post(f"/projects/{job}/requirements", {"description": "Island", "custom_material_name": name, "required_quantity": 1, "unit": "slab"})["id"]
+                      for name in ("Carrara Marble honed", None))
+    s = slab(ws)[0]
+    ws.post(f"/slabs/{s['id']}/reserve", {"project_id": job, "material_requirement_id": named}, expect=409)
+    ws.post(f"/slabs/{s['id']}/reserve", {"project_id": job, "material_requirement_id": unnamed}, expect=200)
+    marble = slab(ws, material_name="Carrara Marble", material_family="marble")[0]
+    ws.post(f"/slabs/{marble['id']}/reserve", {"project_id": job, "material_requirement_id": named}, expect=200)
+
+
+def test_a_stone_picked_from_the_catalogue_is_checked_too(ws, db, job):
+    surface = crud.create_catalogue_surface(db, id=uuid.uuid4(), tenant_id=ws.id, canonical_name="Carrara Marble", slug=f"carrara-{uuid.uuid4().hex[:8]}",
+                                            material_family="marble")
+    req = ws.post(f"/projects/{job}/requirements", {"description": "Island", "catalogue_surface_id": str(surface.id), "required_quantity": 1, "unit": "slab"})["id"]
+    refused = ws.post(f"/slabs/{slab(ws)[0]['id']}/reserve", {"project_id": job, "material_requirement_id": req}, expect=409)
+    assert "Carrara Marble" in refused["detail"]
+
+
+def test_an_offcut_does_not_count_as_a_whole_slab(ws, job):
+    req = ws.post(f"/projects/{job}/requirements/from-takeoff")["created"][0]["id"]
+    s = slab(ws)[0]
+    ws.post(f"/slabs/{s['id']}/reserve", {"project_id": job}, expect=200)
+    ws.post(f"/slabs/{s['id']}/consume", {"used_area_m2": 1, "remnants": [{"length_mm": 1000, "width_mm": 600}]}, expect=200)
+    offcut = next(x for x in ws.get("/slabs?status=available") if x["is_remnant"])
+    ws.post(f"/slabs/{offcut['id']}/reserve", {"project_id": job, "material_requirement_id": req}, expect=200)
+    assert need_status(ws, job, req) == "required"
+
+
+def test_an_allocated_delivery_cannot_also_be_booked_into_stock(ws, job):
+    req = ws.post(f"/projects/{job}/requirements/from-takeoff")["created"][0]["id"]
+    line = delivered_slab(ws, job, req)
+    ws.post(f"/projects/{job}/allocations", {"material_requirement_id": req, "purchase_order_item_id": line, "quantity": 1})
+    body = {"material_name": "Test Quartz", "material_family": "quartz", "thickness_mm": 20, "length_mm": 3200, "width_mm": 1600, "purchase_order_item_id": line}
+    assert "Only 0" in ws.post("/slabs", body, expect=409)["detail"]
+
+
+def test_a_delivery_booked_into_stock_cannot_also_be_allocated(ws, job):
+    req = ws.post(f"/projects/{job}/requirements/from-takeoff")["created"][0]["id"]
+    line = delivered_slab(ws, job, req)
+    slab(ws, purchase_order_item_id=line)
+    refused = ws.post(f"/projects/{job}/allocations", {"purchase_order_item_id": line, "quantity": 1}, expect=409)
+    assert "Only 0" in refused["detail"]
+
+
+@pytest.mark.parametrize("reserved", [False, True])
+def test_damage_to_a_delivered_slab_reopens_the_need_it_was_bought_for(ws, job, reserved):
+    req = ws.post(f"/projects/{job}/requirements/from-takeoff")["created"][0]["id"]
+    s = slab(ws, purchase_order_item_id=delivered_slab(ws, job, req))[0]
+    if reserved:  # held for the job, but not tied to the requirement
+        ws.post(f"/slabs/{s['id']}/reserve", {"project_id": job}, expect=200)
+    assert need_status(ws, job, req) == "received"
+    ws.post(f"/slabs/{s['id']}/damage", {"reason": "Dropped"}, expect=200)
+    assert need_status(ws, job, req) == "required"
+
+
+def test_a_replacement_must_arrive_before_a_damaged_slabs_need_is_met(ws, job):
+    req = ws.post(f"/projects/{job}/requirements/from-takeoff")["created"][0]["id"]
+    s = slab(ws, purchase_order_item_id=delivered_slab(ws, job, req))[0]
+    ws.post(f"/slabs/{s['id']}/damage", {"reason": "Dropped"}, expect=200)
+    po = ws.post(f"/supplier-quotes/{supplier_quote(ws, job, req, 'Beta', '430')['id']}/create-purchase-order")
+    ws.post(f"/purchase-orders/{po['id']}/approve", expect=200)
+    ws.post(f"/purchase-orders/{po['id']}/order", expect=200)
+    assert need_status(ws, job, req) == "ordered"
+    ws.post(f"/purchase-orders/{po['id']}/receipts", {"items": [{"purchase_order_item_id": po["items"][0]["id"], "quantity_received": 1}], "received_at": "2026-12-29T09:00:00Z"})
+    assert need_status(ws, job, req) == "received"
+
+
+def test_re_issuing_a_drawing_does_not_skip_its_cost_review(ws, job):
+    d = approve(ws, ws.post(f"/projects/{job}/drawings", {"title": "Kitchen", "takeoff": two_slabs()})["revisions"][0]["id"])
+    assert d["revisions"][0]["review_status"] == "pending"
+    d = approve(ws, ws.post(f"/drawings/{d['id']}/revisions", {"takeoff": two_slabs()})["revisions"][0]["id"])
+    second = d["revisions"][0]
+    assert second["review_status"] == "pending" and second["impact"]["basis"].startswith("quoted take-off")
+    assert "reviewed" in d["readiness"]["blockers"][0]
+    ws.post(f"/drawing-revisions/{second['id']}/review", {"outcome": "variation_raised", "note": "VO1"}, expect=200)
+    # Once accepted, the same measurements need no second review.
+    d = approve(ws, ws.post(f"/drawings/{d['id']}/revisions", {"takeoff": two_slabs()})["revisions"][0]["id"])
+    assert d["revisions"][0]["review_status"] == "not_required" and d["revisions"][0]["impact"]["basis"] == "revision 2"
+
+
+def test_cost_change_is_unknown_when_a_job_uses_more_than_one_stone(ws):
+    spec = kitchen()
+    spec["materials"].append({"key": "m", "name": "Test Marble", "thickness_mm": 30, "slab_length_mm": 3200, "slab_width_mm": 1600})
+    spec["pieces"].append({"key": "island", "label": "Island", "material": "m", "shape": {"type": "rectangle", "length": 2400, "width": 900}})
+    pricing = commercial(costs=[{"category": "material", "description": "Quartz slab", "quantity": 1, "unit": "slab", "unit_cost": "400"}])
+    quote = quote_from_estimate(ws, takeoff=spec, pricing=pricing)["quote_id"]
+    ws.post(f"/quotes/{quote}/approve", expect=200)
+    job = ws.post(f"/quotes/{quote}/handoff", expect=200)["id"]
+    more_marble = copy.deepcopy(spec)
+    more_marble["pieces"][1]["quantity"] = 4
+    impact = ws.post(f"/projects/{job}/drawings", {"title": "Kitchen", "takeoff": more_marble})["revisions"][0]["impact"]
+    assert impact["quantities_changed"] and impact["estimated_material_cost_change"] is None
+
+
+def test_cost_change_is_unknown_when_the_stone_itself_changes(ws, job):
+    spec = kitchen()
+    spec["materials"][0]["name"] = "Test Marble"
+    spec["pieces"][0]["quantity"] = 4
+    impact = ws.post(f"/projects/{job}/drawings", {"title": "Kitchen", "takeoff": spec})["revisions"][0]["impact"]
+    assert impact["estimated_material_cost_change"] is None

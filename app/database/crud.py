@@ -64,6 +64,7 @@ from app.database.models import (
     PurchaseReceiptItem,
     Quote,
     QuoteItem,
+    StoneSlab,
     Subscription,
     Task,
     Tenant,
@@ -2882,6 +2883,14 @@ def sum_allocated_quantity(db: Session, tenant_id: uuid.UUID, *, purchase_order_
     if material_requirement_id is not None:
         stmt = stmt.where(ProjectMaterialAllocation.material_requirement_id == material_requirement_id)
     return float(db.scalar(stmt))
+
+
+def count_booked_slabs(db: Session, purchase_order_item_id: uuid.UUID, *, status: str | None = None) -> int:
+    """Slabs booked into stock from one order line, optionally in one status."""
+    stmt = select(func.count()).select_from(StoneSlab).where(StoneSlab.purchase_order_item_id == purchase_order_item_id)
+    if status is not None:
+        stmt = stmt.where(StoneSlab.status == status)
+    return db.scalar(stmt)
 
 
 def create_purchase_receipt(db: Session, *, items: list[dict], commit: bool = True, **fields) -> PurchaseReceipt:

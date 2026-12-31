@@ -82,7 +82,10 @@ def slabs_by_material(takeoffs: list[dict]) -> dict[str, int | None]:
 
 def material_cost_effect(before: dict, after: dict, costing: dict | None) -> str | None:
     """Estimated material cost change, only when the costing prices slabs by
-    the slab in exactly one line. Otherwise unknown, never a guess."""
+    the slab in exactly one line and one stone is used before and after.
+    Otherwise unknown, never a guess."""
+    if len({material_key(m) for t in (before, after) for m in t["materials"]}) != 1:
+        return None
     lines = [c for c in (costing or {}).get("internal", {}).get("costs", []) if c["category"] == "material"]
     old, new = before["totals"]["estimated_slabs"], after["totals"]["estimated_slabs"]
     if len(lines) != 1 or lines[0]["unit"].lower() not in {"slab", "slabs"} or lines[0]["unit_cost"] is None or None in (old, new):
@@ -163,14 +166,20 @@ class DrawingService:
         self._log(db, drawing.tenant_id, ActivityType.DRAWING_REVISED, "Drawing revision created", f"{drawing.title} — revision {number}")
 
     def _impact(self, db: Session, drawing: ProjectDrawing, revision: DrawingRevision) -> dict:
-        """What this revision changes, against the drawing in production or,
-        for the first issue, against what was quoted."""
+        """What this revision changes, against the last revision whose costs
+        were accepted or, when there is none, against what was quoted. A
+        revision still awaiting review is no baseline: comparing with it would
+        let its unaccepted changes through."""
         project = crud.get_project_by_id(db, drawing.project_id, drawing.tenant_id)
         estimate = latest_estimate(db, project.quote_id) if project.quote_id else None
-        previous = db.scalar(select(DrawingRevision).where(DrawingRevision.drawing_id == drawing.id, DrawingRevision.status == "approved"))
+        previous = db.scalar(
+            select(DrawingRevision).where(
+                DrawingRevision.drawing_id == drawing.id, DrawingRevision.id != revision.id,
+                DrawingRevision.status.in_(("approved", "superseded")), DrawingRevision.review_status != "pending")
+            .order_by(DrawingRevision.number.desc()).limit(1))
         if revision.takeoff is None:
             return {"known": False, "basis": None, "reason": "This drawing has no measurements, so its quantities cannot be checked"}
-        if previous is not None and previous.id != revision.id:
+        if previous is not None:
             if previous.takeoff is None:
                 return {"known": False, "basis": None, "reason": f"Revision {previous.number} has no measurements to compare with"}
             base, basis = previous.takeoff, f"revision {previous.number}"

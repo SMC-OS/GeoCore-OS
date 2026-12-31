@@ -16,7 +16,7 @@ from app.activity.models import ActivityEventCreate, ActivityType
 from app.activity.service import activity_service
 from app.database import crud
 from app.database.models import ProjectMaterialRequirement, SlabReservation, StoneSlab, Tenant
-from app.fabrication.drawings import Conflict, NotFound, drawing_service, material_key, slabs_by_material
+from app.fabrication.drawings import TAKEOFF_SOURCE, Conflict, NotFound, drawing_service, material_key, slabs_by_material
 from app.procurement.models import QUANTITY_TOLERANCE, REQUIREMENT_BLOCKING_STATUSES
 from app.procurement.service import procurement_service
 
@@ -69,6 +69,30 @@ def area_m2(length, width) -> Decimal:
     return (Decimal(length) * Decimal(width) / 1_000_000).quantize(Decimal("0.0001"), ROUND_HALF_UP)
 
 
+def slab_key(slab: StoneSlab, *, finish: bool = True) -> str:
+    return material_key({"name": slab.material_name, "thickness_mm": f"{slab.thickness_mm.normalize():f}", "finish": slab.finish if finish else None})
+
+
+def needed_stone(db: Session, requirement: ProjectMaterialRequirement) -> str | None:
+    """The stone a need asks for: as typed, or else as picked from the catalogue."""
+    if (requirement.custom_material_name or "").strip():
+        return requirement.custom_material_name.strip()
+    surface = crud.get_catalogue_surface_by_id(db, requirement.catalogue_surface_id, requirement.tenant_id) if requirement.catalogue_surface_id else None
+    return surface.canonical_name if surface else None
+
+
+def is_stone(slab: StoneSlab, needed: str, *, from_takeoff: bool) -> bool:
+    """Take-off needs name the stone, thickness and finish, so all three must
+    agree; a finish recorded on only one side is not a mismatch. Other needs
+    are free text or a catalogue name, so only the name is compared."""
+    needed = needed.casefold()
+    if not from_takeoff:
+        name = slab.material_name.strip().casefold()
+        return name in needed or needed in name
+    plain = slab_key(slab, finish=False).casefold()
+    return needed in (plain, slab_key(slab).casefold()) or (not slab.finish and needed.startswith(f"{plain} "))
+
+
 class SlabService:
     def _lock(self, db: Session, slab_id, tenant_id) -> StoneSlab:
         slab = db.scalar(select(StoneSlab).where(StoneSlab.id == slab_id, StoneSlab.tenant_id == tenant_id)
@@ -117,11 +141,12 @@ class SlabService:
             po = crud.lock_purchase_order(db, item.purchase_order_id, tenant_id) if item else None
             if po is None:
                 raise NotFound("Purchase order line not found")
-            booked = db.scalar(select(func.count()).select_from(StoneSlab).where(StoneSlab.purchase_order_item_id == item.id))
-            accepted = crud.sum_received_quantity_for_item(db, item.id)
-            if item.unit.lower() not in SLAB_UNITS or booked + data.quantity > accepted + QUANTITY_TOLERANCE:
+            # Allocated straight from the delivery means already given to a job.
+            left = (crud.sum_received_quantity_for_item(db, item.id) - crud.count_booked_slabs(db, item.id)
+                    - crud.sum_allocated_quantity(db, tenant_id, purchase_order_item_id=item.id))
+            if item.unit.lower() not in SLAB_UNITS or data.quantity > left + QUANTITY_TOLERANCE:
                 db.rollback()
-                raise Conflict(f"Only {max(accepted - booked, 0):g} accepted slab(s) from this order line are left to book in"
+                raise Conflict(f"Only {max(left, 0):g} accepted slab(s) from this order line are left to book in"
                                if item.unit.lower() in SLAB_UNITS else "This order line is not measured in slabs")
             unit_cost = unit_cost if unit_cost is not None else Decimal(str(item.unit_cost))
         number = db.scalar(select(func.count()).select_from(StoneSlab).where(StoneSlab.tenant_id == tenant_id, StoneSlab.parent_slab_id.is_(None)))
@@ -143,6 +168,10 @@ class SlabService:
         if slab.status != "available":
             db.rollback()
             raise Conflict(f"Slab {slab.reference} is {slab.status}, not available")
+        needed = needed_stone(db, requirement) if requirement else None
+        if needed and not is_stone(slab, needed, from_takeoff=requirement.source_type == TAKEOFF_SOURCE):
+            db.rollback()
+            raise Conflict(f"Slab {slab.reference} is {slab_key(slab)}, but this requirement is for {needed}")
         reservation = SlabReservation(id=uuid.uuid4(), tenant_id=tenant_id, slab_id=slab.id, project_id=project.id,
                                       material_requirement_id=data.material_requirement_id, status="active", created_by_user_id=user_id)
         slab.status = "reserved"
@@ -171,10 +200,22 @@ class SlabService:
             slab.status = "damaged"
         else:
             self._close(db, slab, "released", "damaged")
+        self._reopen_purchase(db, slab)
         slab.notes = f"{slab.notes}\n{data.reason}" if slab.notes else data.reason
         self._log(db, tenant_id, ActivityType.SLAB_DAMAGED, "Slab damaged", f"{slab.reference} — {data.reason}")
         db.commit()
         return self.out(slab, None)
+
+    def _reopen_purchase(self, db: Session, slab: StoneSlab) -> None:
+        """A delivered slab was counted towards the need it was bought for,
+        whether or not it was reserved for it. Damaged, it no longer is."""
+        db.flush()
+        item = crud.get_purchase_order_item_by_id(db, slab.purchase_order_item_id) if slab.purchase_order_item_id else None
+        requirement = crud.get_material_requirement_by_id(db, item.material_requirement_id, slab.tenant_id) if item and item.material_requirement_id else None
+        if requirement is not None and requirement.status in ("received", "partially_received"):
+            requirement.status = "required"
+            db.flush()
+            procurement_service._sync_requirement(db, requirement.id, slab.tenant_id, commit=False)
 
     def _close(self, db, slab, reservation_status, slab_status) -> SlabReservation:
         reservation = self._live(db, slab.id)
@@ -212,10 +253,12 @@ class SlabService:
 
     def _sync(self, db: Session, requirement: ProjectMaterialRequirement | None) -> None:
         """Stock held for a requirement measured in slabs satisfies it once
-        there are enough slabs; losing one reopens it."""
+        there are enough whole slabs; losing one reopens it. An offcut can be
+        held too, but does not stand in for a slab."""
         if requirement is None or requirement.required_quantity is None or (requirement.unit or "").lower() not in SLAB_UNITS:
             return
-        held = db.scalar(select(func.count()).select_from(SlabReservation).where(
+        held = db.scalar(select(func.count()).select_from(SlabReservation).join(StoneSlab, StoneSlab.id == SlabReservation.slab_id).where(
+            StoneSlab.parent_slab_id.is_(None),
             SlabReservation.material_requirement_id == requirement.id, SlabReservation.status.in_(("active", "consumed"))))
         enough = held >= requirement.required_quantity - QUANTITY_TOLERANCE
         if enough and requirement.status in REQUIREMENT_BLOCKING_STATUSES | {"received"}:
@@ -240,7 +283,7 @@ class SlabService:
         rows: dict[str, dict] = {}
         for slab, r in db.execute(select(StoneSlab, SlabReservation).join(SlabReservation, SlabReservation.slab_id == StoneSlab.id).where(
                 SlabReservation.project_id == project_id, SlabReservation.tenant_id == tenant_id, SlabReservation.status != "released")):
-            key = material_key({"name": slab.material_name, "thickness_mm": f"{slab.thickness_mm.normalize():f}", "finish": slab.finish})
+            key = slab_key(slab)
             row = rows.setdefault(key, {"reserved_slabs": 0, "consumed_slabs": 0, "slab_area_m2": Decimal(0), "used_area_m2": Decimal(0),
                                         "remnant_area_m2": Decimal(0), "waste_area_m2": Decimal(0)})
             if r.status == "active":
