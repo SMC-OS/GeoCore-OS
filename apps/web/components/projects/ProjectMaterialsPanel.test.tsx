@@ -30,6 +30,7 @@ const getSuppliersMock = vi.fn();
 // GeoCore Premium OS Plan 05 (Sprint 044), Task 35-36 — the "Suggested
 // from quote & variations" section's own data sources.
 const getQuoteMock = vi.fn();
+const getQuoteEstimatesMock = vi.fn(async (): Promise<unknown[]> => []);
 const getProjectVariationsMock = vi.fn();
 
 vi.mock("@/lib/api", async () => {
@@ -49,7 +50,9 @@ vi.mock("@/lib/api", async () => {
       linkPurchaseOrderItem: (...args: unknown[]) => linkPurchaseOrderItemMock(...args),
       recordPurchaseOrderReceipt: (...args: unknown[]) => recordPurchaseOrderReceiptMock(...args),
       downloadPurchaseOrderPdf: (...args: unknown[]) => downloadPurchaseOrderPdfMock(...args),
+      getSupplierQuotes: () => Promise.resolve({ currency: "GBP", open_requirements: 0, quotes: [], lowest_comparable_id: null }),
       getSuppliers: (...args: unknown[]) => getSuppliersMock(...args),
+      getQuoteEstimates: () => getQuoteEstimatesMock(),
       getQuote: (...args: unknown[]) => getQuoteMock(...args),
       getProjectVariations: (...args: unknown[]) => getProjectVariationsMock(...args),
     },
@@ -344,6 +347,23 @@ describe("ProjectMaterialsPanel", () => {
   // GeoCore Premium OS Plan 05 (Sprint 044), Task 35-36 — "Send to
   // procurement" is an editorial suggestion only: nothing is created
   // until the user presses the button for that specific line.
+  it("does_not_suggest_buying_measured_pieces_that_are_ordered_as_whole_slabs", async () => {
+    getProjectRequirementsMock.mockResolvedValue([]);
+    getPurchaseOrdersMock.mockResolvedValue([]);
+    getSuppliersMock.mockResolvedValue([]);
+    getQuoteEstimatesMock.mockResolvedValueOnce([{ version: 1 }]);
+    getQuoteMock.mockResolvedValue({
+      id: "quote-1",
+      items: [
+        { id: "a", line_kind: "stone", description: null, material: "Quartz", thickness: "20mm", slabs: null },
+        { id: "b", line_kind: "general", description: "Old worktop removal", quantity: 1, unit: "item" },
+      ],
+    });
+    render(<ProjectMaterialsPanel projectId="project-1" quoteId="quote-1" />);
+    expect(await screen.findByText("Old worktop removal")).toBeInTheDocument();
+    expect(screen.queryByText("Quartz 20mm")).toBeNull();
+  });
+
   it("suggests_a_catalogue_linked_quote_line_and_sends_it_to_procurement_on_request", async () => {
     getProjectRequirementsMock.mockResolvedValue([]);
     getPurchaseOrdersMock.mockResolvedValue([]);

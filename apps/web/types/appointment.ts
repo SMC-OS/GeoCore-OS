@@ -9,7 +9,11 @@ export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 // path that submits "scheduled".
 export type AppointmentTransitionTarget = "completed" | "cancelled";
 
+export const APPOINTMENT_KIND_LABELS = { site_visit: "Site visit", templating: "Templating", installation: "Installation" } as const;
+export type AppointmentKind = keyof typeof APPOINTMENT_KIND_LABELS;
+
 export interface AppointmentCreate {
+  kind?: AppointmentKind;
   scheduled_at: string;
   notes?: string | null;
 }
@@ -19,6 +23,8 @@ export interface AppointmentOut {
   tenant_id: string;
   project_id: string;
   created_by_user_id: string;
+  /** Absent only from a server older than this field. */
+  kind?: AppointmentKind;
   scheduled_at: string;
   status: AppointmentStatus;
   notes: string | null;

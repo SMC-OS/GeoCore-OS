@@ -191,7 +191,7 @@ class PDFGenerator:
         # document is identical to the one the customer already holds.
         heading = (f"Draft specification — pricing pending #{str(invoice['id'])[:8]}" if invoice.get("total") is None else invoice.get("title") or f"Invoice for Quote #{str(invoice['id'])[:8]}")
         if invoice.get("invoice_number"):
-            heading = invoice["invoice_number"]
+            heading = f"{invoice.get('document_type') or 'Invoice'} {invoice['invoice_number']}"
         story.append(Paragraph(_escape(str(heading)), styles["Heading2"]))
         if invoice.get("title") and invoice.get("invoice_number"):
             story.append(Paragraph(_escape(invoice["title"]), styles["BodyText"]))

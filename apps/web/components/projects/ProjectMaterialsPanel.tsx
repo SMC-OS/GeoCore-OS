@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, EmptyState } from "@/componen
 import { Field, Input, Select } from "@/components/ui/Field";
 import { PlusIcon, TrashIcon } from "@/components/ui/icons";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { SupplierQuotesCard } from "@/components/projects/SupplierQuotesCard";
 import { ApiError, api } from "@/lib/api";
 import { parseNumberInput } from "@/lib/number";
 import { formatCurrencyGBP, formatDate, formatDateTime } from "@/lib/utils";
@@ -93,6 +94,7 @@ export function ProjectMaterialsPanel({
 
   const [receiptForId, setReceiptForId] = useState<string | null>(null);
   const [receiptQuantities, setReceiptQuantities] = useState<Record<string, number>>({});
+  const [receiptRejected, setReceiptRejected] = useState<Record<string, { quantity: number; reason: string }>>({});
   const [receiptReference, setReceiptReference] = useState("");
   const [savingReceipt, setSavingReceipt] = useState(false);
   // One key per distinct delivery: resubmitting the same delivery after a lost
@@ -117,11 +119,18 @@ export function ProjectMaterialsPanel({
     // Task 35 — a handed-off quote's stone lines, suggested (never
     // required) as material requirements.
     if (quoteId) {
-      api
-        .getQuote(quoteId)
-        .then((quote) => {
+      // A measured quote lists pieces, not slabs. Its stone is bought through
+      // "Add slabs from take-off"; suggesting each piece too would order it twice.
+      Promise.all([
+        api.getQuote(quoteId),
+        Promise.resolve()
+          .then(() => api.getQuoteEstimates(quoteId))
+          .then((estimates) => estimates.length > 0)
+          .catch(() => false),
+      ])
+        .then(([quote, measured]) => {
           const fromQuote: SuggestedRequirement[] = quote.items
-            .filter((item) => item.line_kind === "stone" || item.description)
+            .filter((item) => (item.line_kind === "stone" ? !measured : item.description))
             .map((item) => ({
               key: `quote-item-${item.id}`,
               source: "quote" as const,
@@ -344,6 +353,7 @@ export function ProjectMaterialsPanel({
   function startReceipt(po: PurchaseOrder) {
     setReceiptForId(po.id);
     setReceiptReference("");
+    setReceiptRejected({});
     const remaining: Record<string, number> = {};
     for (const item of po.items) {
       remaining[item.id] = Math.max(item.quantity - item.quantity_received, 0);
@@ -356,9 +366,17 @@ export function ProjectMaterialsPanel({
       .map((item) => ({
         purchase_order_item_id: item.id,
         quantity_received: receiptQuantities[item.id] ?? 0,
+        ...(receiptRejected[item.id]?.quantity > 0 && {
+          quantity_rejected: receiptRejected[item.id].quantity,
+          rejection_reason: receiptRejected[item.id].reason.trim(),
+        }),
       }))
-      .filter((item) => item.quantity_received > 0);
+      .filter((item) => item.quantity_received > 0 || (item.quantity_rejected ?? 0) > 0);
     if (items.length === 0) return;
+    if (items.some((item) => item.quantity_rejected && !item.rejection_reason)) {
+      setError("Say why the rejected goods were rejected.");
+      return;
+    }
     setSavingReceipt(true);
     setError(null);
     const fingerprint = JSON.stringify([po.id, items]);
@@ -425,6 +443,8 @@ export function ProjectMaterialsPanel({
   return (
     <div className="space-y-4">
       {error && <p className="text-sm text-danger">{error}</p>}
+
+      <SupplierQuotesCard projectId={projectId} requirements={requirements} onChanged={load} />
 
       {openSuggestions.length > 0 && (
         <Card>
@@ -854,6 +874,35 @@ export function ProjectMaterialsPanel({
                               }
                             />
                           </Field>
+                          <Field label="Rejected" htmlFor={`rejected-${item.id}`}>
+                            <Input
+                              id={`rejected-${item.id}`}
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={receiptRejected[item.id]?.quantity ?? 0}
+                              onChange={(e) =>
+                                setReceiptRejected((current) => ({
+                                  ...current,
+                                  [item.id]: { quantity: Number(e.target.value), reason: current[item.id]?.reason ?? "" },
+                                }))
+                              }
+                            />
+                          </Field>
+                          {receiptRejected[item.id]?.quantity > 0 && (
+                            <Field label="Why it was rejected" htmlFor={`rejected-why-${item.id}`} className="col-span-2">
+                              <Input
+                                id={`rejected-why-${item.id}`}
+                                value={receiptRejected[item.id].reason}
+                                onChange={(e) =>
+                                  setReceiptRejected((current) => ({
+                                    ...current,
+                                    [item.id]: { ...current[item.id], reason: e.target.value },
+                                  }))
+                                }
+                              />
+                            </Field>
+                          )}
                         </div>
                       ))}
                       <Field label="Delivery reference" htmlFor={`deliveryRef-${po.id}`}>

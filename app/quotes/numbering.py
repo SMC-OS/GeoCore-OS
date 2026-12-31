@@ -48,7 +48,7 @@ def issue_invoice(db, quote):
         CustomerInvoice.kind == "invoice", CustomerInvoice.status.in_(("draft", "issued"))).limit(1))
     if staged is not None:
         db.rollback()
-        raise InvoicedInStages("This job is invoiced in stages. Use the project's Finance tab for its invoices.")
+        raise InvoicedInStages("This job is invoiced in stages. Use the project's Financials tab for its invoices.")
     problems = invoice_supplier.validate(tenant, quote.vat)
     if problems:
         db.rollback()

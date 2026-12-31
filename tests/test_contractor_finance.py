@@ -171,10 +171,10 @@ def test_documents_show_the_right_totals_and_no_internal_cost(ws, job):
     credit = ws.post(f"/invoices/{inv['id']}/credit-notes", {"net": "250", "vat": "50", "reason": "Agreed reduction", "idempotency_key": key()})
     text = lambda i: "".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(ws.call("GET", f"/invoices/{i}/pdf", expect=200).content)).pages)  # noqa: E731
     doc = text(inv["id"])
-    assert "SYN-000001" in doc and "£1,000.00" in doc and "£200.00" in doc and "£1,200.00" in doc and "SYNTHETIC STONE LTD" in doc
+    assert "Invoice SYN-000001" in doc and "£1,000.00" in doc and "£200.00" in doc and "£1,200.00" in doc and "SYNTHETIC STONE LTD" in doc
     assert "■" not in doc and "Shop time" not in doc and "850" not in doc
     note = text(credit["id"])
-    assert "Credit note for SYN-000001" in note and "£300.00" in note and "payment reference" not in note
+    assert f"Credit note {credit['number']}" in note and "Credit note for SYN-000001" in note and "£300.00" in note and "payment reference" not in note
 
 
 # --- costs are counted once -------------------------------------------------

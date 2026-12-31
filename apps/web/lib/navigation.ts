@@ -53,6 +53,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Quotes", href: "/quotes", icon: FileTextIcon, primaryOnMobile: true },
   { label: "Catalogue", href: "/catalogue", icon: LayersIcon },
   { label: "Projects", href: "/projects", icon: FolderIcon, primaryOnMobile: true },
+  { label: "Slab stock", href: "/slabs", icon: LayersIcon },
+  { label: "Finance", href: "/finance", icon: CreditCardIcon },
   { label: "Calendar", href: "/calendar", icon: CalendarIcon },
   { label: "Automations", href: "/automations", icon: ZapIcon },
   { label: "GeoCore AI", href: "/ai", icon: SparklesIcon },

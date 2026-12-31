@@ -48,7 +48,7 @@ const EMPTY_FORM = {
  * cost_data_status is always shown alongside any forecast profit/margin
  * so a partial-data figure is never mistaken for a confident one.
  */
-export function ProjectFinancialsPanel({ projectId }: { projectId: string }) {
+export function ProjectFinancialsPanel({ projectId, onChanged }: { projectId: string; onChanged?: () => void }) {
   const [summary, setSummary] = useState<ProjectFinancialSummary | null>(null);
   const [costs, setCosts] = useState<ProjectCostEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +98,7 @@ export function ProjectFinancialsPanel({ projectId }: { projectId: string }) {
       // client-side — the aggregation and cost_data_status rules are the
       // backend's alone to apply.
       api.getProjectFinancialSummary(projectId).then(setSummary).catch(() => {});
+      onChanged?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not add the cost.");
     } finally {
@@ -112,6 +113,7 @@ export function ProjectFinancialsPanel({ projectId }: { projectId: string }) {
       await api.deleteProjectCost(projectId, costEntryId);
       setCosts((current) => (current ?? []).filter((entry) => entry.id !== costEntryId));
       api.getProjectFinancialSummary(projectId).then(setSummary).catch(() => {});
+      onChanged?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not delete the cost.");
     } finally {

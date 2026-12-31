@@ -70,6 +70,25 @@ function NewQuoteContent() {
         </Card>
       </Link>
 
+      <Link
+        href={`/quotes/new/takeoff${params.get("customer") ? `?customer=${encodeURIComponent(params.get("customer")!)}` : ""}`}
+        className="mb-6 block"
+      >
+        <Card className="transition-colors hover:border-border-strong hover:bg-surface-hover">
+          <CardContent className="flex items-center gap-3 py-4">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-subtle text-accent">
+              <LayersIcon className="h-[18px] w-[18px]" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">Measuring islands, splashbacks or stairs?</p>
+              <p className="text-sm text-muted">
+                Use the stone take-off. It works out areas, edges and slabs, then you add your own costs and price.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      </Link>
+
       <GeneralQuoteBuilder
         initialCustomerId={params.get("customer") ?? undefined}
       />

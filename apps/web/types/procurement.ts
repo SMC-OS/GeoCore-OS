@@ -181,7 +181,10 @@ export interface PurchaseOrder {
 
 export interface PurchaseReceiptItemIn {
   purchase_order_item_id: string;
+  /** Accepted goods only. Rejected goods stay on order. */
   quantity_received: number;
+  quantity_rejected?: number;
+  rejection_reason?: string | null;
 }
 
 export interface PurchaseReceiptCreate {

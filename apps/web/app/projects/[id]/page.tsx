@@ -11,8 +11,10 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { ApiError, api } from "@/lib/api";
 import { ProjectFinancialsPanel } from "@/components/projects/ProjectFinancialsPanel";
+import { ProjectDrawingsPanel } from "@/components/projects/ProjectDrawingsPanel";
 import { ProjectForm } from "@/components/projects/ProjectForm";
 import { ProjectMaterialsPanel } from "@/components/projects/ProjectMaterialsPanel";
+import { ProjectMoneyPanel } from "@/components/projects/ProjectMoneyPanel";
 import { ProjectOverview } from "@/components/projects/ProjectOverview";
 import { ProjectTasksPanel } from "@/components/projects/ProjectTasksPanel";
 import { ProjectVariationsPanel } from "@/components/projects/ProjectVariationsPanel";
@@ -22,7 +24,8 @@ import { WorkflowHistory } from "@/components/projects/WorkflowHistory";
 import { WorkflowProgress } from "@/components/projects/WorkflowProgress";
 import { useWorkspace } from "@/components/workspace/WorkspaceProvider";
 import type { Trade } from "@/types/quote";
-import type { AppointmentOut, AppointmentTransitionTarget } from "@/types/appointment";
+import { APPOINTMENT_KIND_LABELS } from "@/types/appointment";
+import type { AppointmentKind, AppointmentOut, AppointmentTransitionTarget } from "@/types/appointment";
 import type { Customer } from "@/types/customer";
 import type { Project } from "@/types/project";
 import type { TeamMemberOut } from "@/types/user";
@@ -59,7 +62,9 @@ export default function ProjectDetailPage() {
   const [appointmentError, setAppointmentError] = useState<string | null>(null);
   const [showScheduleForm, setShowScheduleForm] = useState(false);
   const [scheduleAt, setScheduleAt] = useState("");
+  const [ledgerVersion, setLedgerVersion] = useState(0);
   const [scheduleNotes, setScheduleNotes] = useState("");
+  const [scheduleKind, setScheduleKind] = useState<AppointmentKind>("site_visit");
   const [scheduling, setScheduling] = useState(false);
   const [transitioningId, setTransitioningId] = useState<string | null>(null);
 
@@ -206,6 +211,7 @@ export default function ProjectDetailPage() {
       const created = await api.createAppointment(project.id, {
         scheduled_at: new Date(scheduleAt).toISOString(),
         notes: scheduleNotes || null,
+        kind: scheduleKind,
       });
       setAppointments((prev) => [...(prev ?? []), created]);
       setShowScheduleForm(false);
@@ -369,6 +375,7 @@ export default function ProjectDetailPage() {
               >
                 <div>
                   <p className="text-sm text-foreground">
+                    {appointment.kind && appointment.kind !== "site_visit" ? `${APPOINTMENT_KIND_LABELS[appointment.kind]}: ` : ""}
                     {new Date(appointment.scheduled_at).toLocaleString()}
                   </p>
                   {appointment.notes && (
@@ -409,6 +416,13 @@ export default function ProjectDetailPage() {
           <div className="mt-4">
             {showScheduleForm ? (
               <form onSubmit={handleSchedule} className="flex flex-col gap-4">
+                <Field label="Type" htmlFor="schedule-kind">
+                  <Select id="schedule-kind" value={scheduleKind} onChange={(e) => setScheduleKind(e.target.value as AppointmentKind)}>
+                    {Object.entries(APPOINTMENT_KIND_LABELS).map(([key, label]) => (
+                      <option key={key} value={key}>{label}</option>
+                    ))}
+                  </Select>
+                </Field>
                 <Field label="Date & time" htmlFor="schedule-at">
                   <Input
                     id="schedule-at"
@@ -427,7 +441,7 @@ export default function ProjectDetailPage() {
                   />
                 </Field>
                 <Button type="submit" disabled={scheduling}>
-                  {scheduling ? "Scheduling…" : "Save site visit"}
+                  {scheduling ? "Scheduling…" : `Save ${APPOINTMENT_KIND_LABELS[scheduleKind].toLowerCase()}`}
                 </Button>
               </form>
             ) : (
@@ -448,7 +462,18 @@ export default function ProjectDetailPage() {
     tabs.push({
       key: "financials",
       label: "Financials",
-      content: <ProjectFinancialsPanel projectId={project.id} />,
+      content: (
+        <div className="space-y-8">
+          <ProjectMoneyPanel projectId={project.id} refresh={ledgerVersion} />
+          <section aria-labelledby="cost-ledger">
+            <h2 id="cost-ledger" className="text-base font-semibold text-foreground">Cost ledger</h2>
+            <p className="mb-3 text-sm text-muted">
+              Costs you enter by hand. The totals in this section count only those. The position above also counts purchase orders and supplier invoices.
+            </p>
+            <ProjectFinancialsPanel projectId={project.id} onChanged={() => setLedgerVersion((v) => v + 1)} />
+          </section>
+        </div>
+      ),
     });
     tabs.push({
       key: "variations",
@@ -457,6 +482,11 @@ export default function ProjectDetailPage() {
     });
     // GeoCore Premium OS Plan 05 (Sprint 044), Task 21 — same RBAC gate as
     // Financials/Variations above; procurement cost data is internal.
+    tabs.push({
+      key: "drawings",
+      label: "Drawings",
+      content: <ProjectDrawingsPanel projectId={project.id} currency={project.currency ?? currency} />,
+    });
     tabs.push({
       key: "materials",
       label: "Materials",

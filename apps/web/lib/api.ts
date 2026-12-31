@@ -1,3 +1,8 @@
+import type { FinanceOverview, ProjectPosition } from "@/types/finance";
+import type {
+  Costing, FabricationReadiness, PricingIn, ProjectDrawing, RevisionComparison, Slab, SlabReconciliation, StoneEstimate, SupplierQuote,
+  SupplierQuoteComparison, TakeoffResult, TakeoffSpec,
+} from "@/types/stone";
 import type { ActivityEvent, ActivityType } from "@/types/activity";
 import type {
   AppointmentCreate,
@@ -107,13 +112,35 @@ export class ApiError extends Error {
   /** The server's own `detail` text, when it sent one. Kept separate from
    * `message` so existing callers' messages are unchanged. */
   detail: string | null;
+  /** The server's whole error body, for problems that are not a plain string. */
+  body: unknown;
 
-  constructor(message: string, status: number, detail: string | null = null) {
+  constructor(message: string, status: number, detail: string | null = null, body: unknown = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
+    this.body = body;
   }
+}
+
+/** The clearest thing we can tell the user about a failed request: the
+ * server's sentence, its first validation problem, or `fallback`. */
+export function problemText(err: unknown, fallback: string): string {
+  if (!(err instanceof ApiError)) return fallback;
+  if (err.status === 0) return "GeoCore could not be reached. Check your connection and try again.";
+  if (err.detail) return err.detail;
+  const detail = (err.body as { detail?: unknown } | null)?.detail;
+  if (Array.isArray(detail) && typeof detail[0]?.msg === "string") {
+    const place = (detail[0].loc as unknown[] | undefined)?.filter((x) => typeof x === "string" && x !== "body").pop();
+    const text = detail[0].msg.replace(/^Value error, /, "");
+    return text === detail[0].msg && place ? `${String(place).replace(/_/g, " ")}: ${text}` : text;
+  }
+  const said = detail as { message?: unknown; missing?: unknown } | null | undefined;
+  if (typeof said?.message === "string") {
+    return Array.isArray(said.missing) ? `${said.message} Missing: ${said.missing.join(", ")}.` : said.message;
+  }
+  return fallback;
 }
 
 export type MarketingPreference = {
@@ -172,11 +199,43 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await res.json().catch(() => null);
     const serverDetail = typeof body?.detail === "string" ? body.detail : null;
     const detail = path === "/quote" ? serverDetail : null;
-    throw new ApiError(detail || `Request to ${path} failed with ${res.status}`, res.status, serverDetail);
+    throw new ApiError(detail || `Request to ${path} failed with ${res.status}`, res.status, serverDetail, body);
   }
 
   return (await res.json()) as T;
 }
+
+/** A signed-in request that is not JSON: a file to download or to upload. */
+async function rawRequest(path: string, init?: RequestInit): Promise<Response> {
+  const token = getToken();
+  let res: Response;
+  try {
+    res = await sessionFetch(`${API_BASE_URL}/api/v1${path}`, { ...init, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  } catch {
+    throw new ApiError(`Could not reach the API at ${path}`, 0);
+  }
+  if (!res.ok) {
+    if (res.status === 401) clearToken();
+    const body = await res.json().catch(() => null);
+    throw new ApiError(`Request to ${path} failed with ${res.status}`, res.status, typeof body?.detail === "string" ? body.detail : null, body);
+  }
+  return res;
+}
+
+async function saveFile(path: string, filename: string): Promise<void> {
+  const url = URL.createObjectURL(await (await rawRequest(path)).blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+const post = <T>(path: string, data: unknown = {}) => request<T>(path, { method: "POST", body: JSON.stringify(data) });
+const filled = (params: Record<string, string | undefined>) =>
+  new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1])));
 
 /**
  * A request that returns no body (204). `request()` always parses JSON
@@ -859,9 +918,15 @@ export const api = {
 
     if (!res.ok) {
       if (res.status === 401) clearToken();
+      const body = await Promise.resolve()
+        .then(() => res.json())
+        .catch(() => null);
+      const detail = typeof body?.detail === "string" ? body.detail : null;
       throw new ApiError(
-        `Request to /quotes/${id}/invoice failed with ${res.status}`,
-        res.status
+        detail ?? `Request to /quotes/${id}/invoice failed with ${res.status}`,
+        res.status,
+        detail,
+        body
       );
     }
 
@@ -1042,6 +1107,56 @@ export const api = {
     link.remove();
     URL.revokeObjectURL(url);
   },
+
+  // --- Stone take-off and costing. Previews save nothing. ---
+  previewTakeoff: (spec: TakeoffSpec) => post<TakeoffResult>("/estimating/takeoff", spec),
+  previewPrice: (pricing: PricingIn) => post<Costing>("/estimating/price", pricing),
+  createQuoteFromEstimate: (data: { customer_id: string; site_address_line1: string; postcode: string; takeoff: TakeoffSpec; pricing: PricingIn }) =>
+    post<StoneEstimate>("/estimating/quotes", data),
+  getQuoteEstimates: (quoteId: string) => request<StoneEstimate[]>(`/quotes/${quoteId}/estimates`),
+  saveQuoteEstimate: (quoteId: string, data: { takeoff: TakeoffSpec; pricing: PricingIn }) =>
+    post<StoneEstimate>(`/quotes/${quoteId}/estimates`, data),
+
+  // --- Production drawings and readiness to cut. ---
+  compareDrawingRevisions: (drawingId: string, before: string, after: string) =>
+    request<RevisionComparison>(`/drawings/${drawingId}/compare?old=${before}&new=${after}`),
+  getProjectDrawings: (projectId: string) => request<ProjectDrawing[]>(`/projects/${projectId}/drawings`),
+  createDrawing: (projectId: string, data: Record<string, unknown>) => post<ProjectDrawing>(`/projects/${projectId}/drawings`, data),
+  reviseDrawing: (drawingId: string, data: Record<string, unknown>) => post<ProjectDrawing>(`/drawings/${drawingId}/revisions`, data),
+  uploadDrawingFile: async (revisionId: string, file: File): Promise<ProjectDrawing> => {
+    const body = new FormData();
+    body.append("file", file);
+    return (await rawRequest(`/drawing-revisions/${revisionId}/file`, { method: "POST", body })).json();
+  },
+  downloadDrawingFile: (revisionId: string, filename: string) => saveFile(`/drawing-revisions/${revisionId}/file`, filename),
+  actOnDrawing: (revisionId: string, action: "submit" | "withdraw" | "customer-decision" | "contractor-decision" | "review", data: Record<string, unknown> = {}) =>
+    post<ProjectDrawing>(`/drawing-revisions/${revisionId}/${action}`, data),
+  getFabricationReadiness: (projectId: string) => request<FabricationReadiness>(`/projects/${projectId}/fabrication-readiness`),
+  requirementsFromTakeoff: (projectId: string) =>
+    post<{ created: Array<{ id: string }>; surplus: Array<{ material: string; slabs: string | number }> }>(`/projects/${projectId}/requirements/from-takeoff`),
+
+  // --- Slab stock and supplier quotes. ---
+  getSlabs: (params: { status?: string; material?: string; project_id?: string } = {}) => request<Slab[]>(`/slabs?${filled(params)}`),
+  addSlabs: (data: Record<string, unknown>) => post<Slab[]>("/slabs", data),
+  actOnSlab: (slabId: string, action: "reserve" | "release" | "consume" | "damage", data: Record<string, unknown> = {}) =>
+    post<unknown>(`/slabs/${slabId}/${action}`, data),
+  getSlabReconciliation: (projectId: string) => request<SlabReconciliation>(`/projects/${projectId}/slab-reconciliation`),
+  getSupplierQuotes: (projectId: string) => request<SupplierQuoteComparison>(`/projects/${projectId}/supplier-quotes`),
+  recordSupplierQuote: (projectId: string, data: Record<string, unknown>) => post<SupplierQuote>(`/projects/${projectId}/supplier-quotes`, data),
+  purchaseOrderFromSupplierQuote: (quoteId: string) => post<PurchaseOrder>(`/supplier-quotes/${quoteId}/create-purchase-order`),
+
+  // --- Invoices, payments and the financial position. ---
+  getProjectPosition: (projectId: string) => request<ProjectPosition>(`/projects/${projectId}/financials/position`),
+  draftInvoice: (projectId: string, data: Record<string, unknown>) => post<{ id: string; position: ProjectPosition }>(`/projects/${projectId}/invoices`, data),
+  actOnInvoice: (invoiceId: string, action: "issue" | "discard" | "credit-notes", data: Record<string, unknown> = {}) =>
+    post<{ id: string; position: ProjectPosition }>(`/invoices/${invoiceId}/${action}`, data),
+  downloadCustomerInvoice: (invoiceId: string, number: string) => saveFile(`/invoices/${invoiceId}/pdf`, `${number}.pdf`),
+  recordSupplierInvoice: (projectId: string, data: Record<string, unknown>) =>
+    post<{ id: string; position: ProjectPosition }>(`/projects/${projectId}/supplier-invoices`, data),
+  recordPayment: (projectId: string, data: Record<string, unknown>) => post<{ id: string; position: ProjectPosition }>(`/projects/${projectId}/payments`, data),
+  voidPayment: (paymentId: string, reason: string) => post<{ position: ProjectPosition }>(`/payments/${paymentId}/void`, { reason }),
+  getFinanceOverview: (params: Record<string, string>) => request<FinanceOverview>(`/financials/overview?${filled(params)}`),
+  downloadFinanceCsv: (params: Record<string, string>) => saveFile(`/financials/export.csv?${filled(params)}`, "geocore-finance.csv"),
 
   // --- GeoCore Premium OS Plan 05 (Sprint 044) — procurement + materials operations. ---
   getSuppliers: () => request<CatalogueSupplierSummary[]>("/catalogue/suppliers"),
