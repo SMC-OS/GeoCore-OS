@@ -82,7 +82,7 @@ def split_stages(stages: list[Stage], total: Decimal, vat: Decimal) -> list[dict
         raise ValueError("Only one payment stage can be the balance")
     if balance and balance[0] != len(stages) - 1:
         raise ValueError("The balance must be the last payment stage")
-    amounts = [s.amount if s.amount is not None else money(total * s.percent / 100) if s.percent else None for s in stages]
+    amounts = [money(s.amount) if s.amount is not None else money(total * s.percent / 100) if s.percent else None for s in stages]
     if balance:
         amounts[-1] = total - sum(amounts[:-1], Decimal(0))
         if amounts[-1] < 0:
